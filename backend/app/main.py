@@ -14,6 +14,8 @@ from app.auth.service import protect_writes
 from app.chat.routes import router as chat_router
 from app.config import load_settings
 from app.db import check_test_connection, make_engine
+from app.providers.catalog import Catalog
+from app.providers.routes import router as models_router
 
 
 def create_app(*, testing: bool = False) -> FastAPI:
@@ -38,6 +40,11 @@ def create_app(*, testing: bool = False) -> FastAPI:
     app = FastAPI(title=settings.app_name, lifespan=lifespan, dependencies=[Depends(protect_writes)])
     app.state.settings = settings
     app.state.login_attempts = {}
+    key = settings.siliconflow_api_key
+    app.state.catalog = Catalog.load(settings.model_catalog, configured=bool(
+        not testing and key and key.get_secret_value().strip()
+    ))
+    app.include_router(models_router)
     app.include_router(auth_router)
     app.include_router(chat_router)
 

@@ -1,6 +1,7 @@
 """从环境变量或后端工作目录的 .env 文件加载应用配置。"""
 
 import re
+from pathlib import Path
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -19,6 +20,7 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     frontend_origin: str = 'http://127.0.0.1:5173'
     siliconflow_api_key: SecretStr | None = None
+    model_catalog: Path = Path(__file__).resolve().parents[1] / 'models.example.toml'
 
     def require_test_url(self) -> SecretStr:
         """仅允许项目本机测试连接，不回退到开发库或接受覆盖库名的参数。"""

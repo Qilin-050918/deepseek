@@ -113,7 +113,7 @@
 
 前置：T04；离线使用固定模型能力表。P:models，V:models。
 
-- [ ] T05.01 P 无凭据获取 `/api/models` → `assert enabled_real_models == [] and provider_calls == 0`，原因可读。
+- [x] T05.01 P 无凭据获取 `/api/models` → 所有候选均禁用，显示缺密钥原因；未登录返回 401。单步通过，模块 2/2，无外部请求。
 - [ ] T05.02 P 注册两个测试别名 → `assert resolve(alias, 'auto', False).answer == expected_id`，前端不收到密钥。
 - [ ] T05.03 P 对支持分档的适配器参数化关闭、低、中、高 → `assert route.params == expected_native_params`，不按输出字数模拟。
 - [ ] T05.04 P 自动模式分别输入问候和多步推理任务 → `assert actual_efforts == expected_efforts`，选择不得超出能力表。
