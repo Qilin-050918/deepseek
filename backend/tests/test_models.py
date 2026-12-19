@@ -143,3 +143,20 @@ def test_t05_04_limits():
     assert catalog.resolve('binary', 'auto', False, text='你好').effort == 'off'
     assert catalog.resolve('binary', 'auto', False, text='分步推导并验证').effort == 'on'
     assert catalog.resolve('limited', 'off', False, text='分步推导').effort == 'off'
+
+
+@pytest.mark.asyncio
+async def test_t05_05(app, signed_client):
+    binary = ModelSpec(alias='binary', label='二态', model_id='private/bin', verified=True, thinking='binary')
+    app.state.catalog = Catalog([binary], configured=True)
+    models = (await signed_client.get('/api/models')).json()['models']
+    assert models[0]['efforts'] == ['auto', 'off', 'on']
+    path = '/api/models/resolve'
+    rejected = await signed_client.post(path, json={'alias': 'binary', 'effort': 'high'})
+    assert rejected.status_code == 422 and '思考强度' in rejected.json()['message']
+    accepted = await signed_client.post(path, json={'alias': 'binary', 'effort': 'on'})
+    assert accepted.status_code == 200
+    assert accepted.json() == {'router': 'binary', 'answer': 'binary', 'effort': 'on'}
+    assert app.state.catalog.resolve('binary', 'on', False).params == {'enable_thinking': True}
+    assert (await signed_client.post(path, json={'alias': 'unknown'})).status_code == 422
+    assert (await signed_client.post(path, json={'alias': 'binary', 'params': {}})).status_code == 422

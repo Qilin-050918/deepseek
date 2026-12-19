@@ -52,6 +52,14 @@ class ModelSpec(BaseModel):
         return {'enable_thinking': True, 'thinking_budget': self.budgets[effort]}
 
 
+class ModelSelection(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    alias: str
+    effort: str = 'auto'
+    needs_tools: bool = False
+    text: str = Field(default='', max_length=32000)
+
+
 class ModelRoute(BaseModel):
     alias: str
     router: str
