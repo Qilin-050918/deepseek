@@ -39,6 +39,7 @@ beforeEach(() => {
     if (path === '/api/conversations' && !loggedIn) {
       throw new AxiosError('请登录', '401', config, undefined, result({}, 401))
     }
+    if (path === '/api/models') return result({ models: [] })
     if (path === '/api/health') return result({ status: 'ok' })
     throw new Error('未预期的请求：' + path)
   }

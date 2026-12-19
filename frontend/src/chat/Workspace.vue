@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { errorMessage, getHealth } from '../api'
+import { errorMessage, getHealth, type ModelSelection } from '../api'
+import ModelPicker from './ModelPicker.vue'
 import { useSession } from '../auth/session'
 
 const session = useSession()
@@ -26,6 +27,7 @@ onMounted(checkConnection)
 
 const historyOpen = ref(window.innerWidth >= 1000)
 const traceOpen = ref(false)
+const selection = ref<ModelSelection | null>(null)
 const draft = ref('')
 const input = ref<HTMLTextAreaElement>()
 
@@ -124,12 +126,13 @@ async function logout() {
         <div class="composer">
           <textarea ref="input" v-model="draft" rows="3" aria-label="输入消息" placeholder="在这里输入消息…"></textarea>
           <div class="tools">
-            <span id="draft-note">仅可编辑草稿，尚未接入模型</span>
+            <ModelPicker @change="selection = $event" />
             <button disabled aria-label="发送" aria-describedby="draft-note">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-7 7 7-7 7 7" /></svg>
             </button>
           </div>
         </div>
+        <small id="draft-note">{{ selection ? '已选择模型，' : '' }}当前仅可编辑草稿，暂不发送消息</small>
       </section>
     </main>
     <aside v-if="traceOpen" id="trace" aria-label="执行过程">

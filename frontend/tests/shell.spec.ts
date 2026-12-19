@@ -17,7 +17,9 @@ const respondOk: AxiosAdapter = async config => ({
 const request = vi.fn<AxiosAdapter>()
 beforeEach(() => {
   request.mockReset().mockImplementation(respondOk)
-  api.defaults.adapter = request
+  api.defaults.adapter = config => api.getUri(config) === '/api/models'
+    ? Promise.resolve({ config, data: { models: [] }, status: 200, statusText: 'OK', headers: {} })
+    : request(config)
 })
 
 test('t02_02 健康接口返回 ok 时显示服务已连接', async () => {
@@ -126,7 +128,9 @@ test('t02_06 输入区没有手动搜索档位，未接入模型时禁止发送'
   const wrapper = await openHome()
   expect(wrapper.find('[data-test="search-mode"]').exists()).toBe(false)
   const composer = wrapper.get('.composer')
-  expect(composer.find('select, [role="combobox"]').exists()).toBe(false)
+  for (const control of composer.findAll('select, [role="combobox"]')) {
+    expect(['选择模型', '思考强度']).toContain(control.attributes('aria-label'))
+  }
   expect(composer.text()).not.toContain('搜索')
   await composer.get('textarea').setValue('草稿')
   expect(composer.get('button[aria-label="发送"]').attributes('disabled')).toBeDefined()
