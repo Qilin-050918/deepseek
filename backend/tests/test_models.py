@@ -121,3 +121,25 @@ async def test_t05_03_adapter(budget_model, monkeypatch):
     assert calls[0]['extra_body'] == {'enable_thinking': True, 'thinking_budget': 1024}
     assert len(chunks) == 1 and chunks[0].text == '你好' and chunks[0].usage['total_tokens'] == 3
     assert '不展示' not in repr(chunks)
+
+
+@pytest.mark.parametrize('text, expected', [
+    ('你好！', 'off'), ('介绍一下 Python', 'low'), ('比较两种方案的优缺点', 'medium'),
+    ('请分步骤推导并验证这个结论', 'high'),
+])
+def test_t05_04(budget_model, text, expected):
+    catalog = Catalog([budget_model], configured=True)
+    route = catalog.resolve('budget', 'auto', False, text=text)
+    assert route.effort == expected
+    assert route.params == catalog.resolve('budget', expected, False).params
+
+
+def test_t05_04_limits():
+    limited = ModelSpec(alias='limited', label='部分档位', model_id='private/id', verified=True,
+                        thinking='budget', budgets={'low': 1024, 'medium': 2048})
+    binary = ModelSpec(alias='binary', label='二态', model_id='private/bin', verified=True, thinking='binary')
+    catalog = Catalog([limited, binary], configured=True)
+    assert catalog.resolve('limited', 'auto', False, text='分步推导并验证').effort == 'medium'
+    assert catalog.resolve('binary', 'auto', False, text='你好').effort == 'off'
+    assert catalog.resolve('binary', 'auto', False, text='分步推导并验证').effort == 'on'
+    assert catalog.resolve('limited', 'off', False, text='分步推导').effort == 'off'
