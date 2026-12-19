@@ -51,10 +51,19 @@ class Catalog:
             raise ValueError(reason)
         if effort == 'auto':
             effort = automatic_effort(model, text)
-        if needs_tools and not model.tools:
-            raise ValueError('当前模型不支持工具调用')
-        return ModelRoute(alias=alias, router=model.model_id, answer=model.model_id,
-                          effort=effort, params=model.native_params(effort))
+        params = model.native_params(effort)
+        router, router_params = model, params
+        conflict = params.get('enable_thinking') and not model.tools_with_thinking
+        if needs_tools and (not model.tools or conflict):
+            # 按配置顺序选已核验的工具模型，不能把回答模型的预算传给它。
+            fallback = next((m for m in self.models.values() if m.tools and m.model_id != model.model_id
+                             and self.unavailable_reason(m) is None), None)
+            if fallback is None:
+                raise ValueError('没有兼容的工具决策模型')
+            router = fallback
+            router_params = router.native_params('off' if 'off' in router.efforts else 'auto')
+        return ModelRoute(alias=alias, router_alias=router.alias, router=router.model_id,
+                          router_params=router_params, answer=model.model_id, effort=effort, params=params)
 
     def public_models(self) -> list[ModelInfo]:
         result = []

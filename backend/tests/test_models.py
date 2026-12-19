@@ -160,3 +160,34 @@ async def test_t05_05(app, signed_client):
     assert app.state.catalog.resolve('binary', 'on', False).params == {'enable_thinking': True}
     assert (await signed_client.post(path, json={'alias': 'unknown'})).status_code == 422
     assert (await signed_client.post(path, json={'alias': 'binary', 'params': {}})).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_t05_06(app, signed_client, budget_model):
+    tool = ModelSpec(alias='tool', label='工具', model_id='private/tool', verified=True, tools=True)
+    unverified = ModelSpec(alias='other', label='未核验', model_id='private/other', tools=True)
+    catalog = Catalog([budget_model, unverified, tool], configured=True)
+    app.state.catalog = catalog
+    route = catalog.resolve('budget', 'medium', True)
+    assert route.router == 'private/tool' and route.answer == 'private/budget'
+    assert route.params['thinking_budget'] == 4096 and route.router_params == {}
+    response = await signed_client.post('/api/models/resolve', json={
+        'alias': 'budget', 'effort': 'auto', 'text': '分步推导', 'needs_tools': True,
+    })
+    assert response.json() == {'answer': 'budget', 'router': 'tool', 'effort': 'high'}
+    assert 'private/' not in response.text
+    assert catalog.resolve('budget', 'off', False).router == 'private/budget'
+    assert catalog.resolve('tool', 'auto', True).router == 'private/tool'
+
+
+def test_t05_06_no_compatible_router(budget_model):
+    with pytest.raises(ValueError, match='工具'):
+        Catalog([budget_model], configured=True).resolve('budget', 'auto', True)
+
+
+def test_t05_06_thinking_conflict(budget_model):
+    exclusive = budget_model.model_copy(update={'tools': True})
+    tool = ModelSpec(alias='tool', label='工具', model_id='private/tool', verified=True, tools=True)
+    catalog = Catalog([exclusive, tool], configured=True)
+    assert catalog.resolve('budget', 'high', True).router == 'private/tool'
+    assert catalog.resolve('budget', 'off', True).router == 'private/budget'

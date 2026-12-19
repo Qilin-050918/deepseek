@@ -22,6 +22,7 @@ class ModelSpec(BaseModel):
     model_id: str = Field(min_length=1)
     verified: bool = False
     tools: bool = False
+    tools_with_thinking: bool = False
     thinking: Literal['none', 'binary', 'budget'] = 'none'
     budgets: dict[Literal['low', 'medium', 'high'], PositiveInt] = Field(default_factory=dict)
 
@@ -62,7 +63,9 @@ class ModelSelection(BaseModel):
 
 class ModelRoute(BaseModel):
     alias: str
+    router_alias: str
     router: str
+    router_params: dict[str, bool | int]
     answer: str
     effort: str
     params: dict[str, bool | int] = Field(default_factory=dict)

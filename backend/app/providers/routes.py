@@ -18,4 +18,4 @@ async def resolve(request: Request, scope: CurrentScope, selection: ModelSelecti
         route = request.app.state.catalog.resolve(**selection.model_dump())
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
-    return {'answer': route.alias, 'router': route.alias, 'effort': route.effort}
+    return {'answer': route.alias, 'router': route.router_alias, 'effort': route.effort}
