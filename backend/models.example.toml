@@ -1,0 +1,16 @@
+# 2026-12-19 候选清单。文档示例不是本账号的实测结果。
+# https://docs.siliconflow.cn/docs/userguide/capabilities/reasoning
+# https://docs.siliconflow.cn/docs/api/chat-completions-post
+# 价格、上下文、工具与推理兼容性必须在 T05.09 单独核验。不要在此保存密钥。
+
+[[models]]
+alias = "deepseek-v3.2"
+label = "DeepSeek V3.2"
+model_id = "Pro/deepseek-ai/DeepSeek-V3.2"
+verified = false
+
+[[models]]
+alias = "qwen3-8b"
+label = "Qwen3 8B"
+model_id = "Qwen/Qwen3-8B"
+verified = false
