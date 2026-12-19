@@ -30,14 +30,15 @@ class Catalog:
             raise ValueError('未知模型别名')
         if reason := self.unavailable_reason(model):
             raise ValueError(reason)
-        if effort != 'auto' or (needs_tools and not model.tools):
-            raise ValueError('当前模型不支持所选能力')
-        return ModelRoute(alias=alias, router=model.model_id, answer=model.model_id, effort=effort)
+        if needs_tools and not model.tools:
+            raise ValueError('当前模型不支持工具调用')
+        return ModelRoute(alias=alias, router=model.model_id, answer=model.model_id,
+                          effort=effort, params=model.native_params(effort))
 
     def public_models(self) -> list[ModelInfo]:
         result = []
         for model in self.models.values():
             reason = self.unavailable_reason(model)
             result.append(ModelInfo(alias=model.alias, label=model.label, enabled=reason is None,
-                                    reason=reason, tools=model.tools))
+                                    reason=reason, tools=model.tools, efforts=model.efforts))
         return result

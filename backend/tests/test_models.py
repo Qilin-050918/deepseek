@@ -70,3 +70,54 @@ async def test_t05_01(signed_client):
 @pytest.mark.asyncio
 async def test_t05_01_requires_login(client):
     assert (await client.get('/api/models')).status_code == 401
+
+
+@pytest.fixture
+def budget_model():
+    return ModelSpec(alias='budget', label='分档', model_id='private/budget', verified=True,
+                     thinking='budget', budgets={'low': 1024, 'medium': 4096, 'high': 8192})
+
+
+@pytest.mark.parametrize('effort, expected', [
+    ('off', {'enable_thinking': False}),
+    ('low', {'enable_thinking': True, 'thinking_budget': 1024}),
+    ('medium', {'enable_thinking': True, 'thinking_budget': 4096}),
+    ('high', {'enable_thinking': True, 'thinking_budget': 8192}),
+])
+def test_t05_03(budget_model, effort, expected):
+    catalog = Catalog([budget_model], configured=True)
+    assert catalog.resolve('budget', effort, False).params == expected
+    assert catalog.public_models()[0].efforts == ('auto', 'off', 'low', 'medium', 'high')
+
+
+@pytest.mark.asyncio
+async def test_t05_03_adapter(budget_model, monkeypatch):
+    from langchain_core.messages import AIMessageChunk
+    from app.providers import siliconflow
+
+    calls = []
+    class LocalModel:
+        def __init__(self, **kwargs):
+            calls.append(kwargs)
+
+        async def astream(self, messages):
+            assert messages == [{'role': 'user', 'content': '你好'}]
+            yield AIMessageChunk(content='', additional_kwargs={'reasoning_content': '不展示'})
+            yield AIMessageChunk(content='你好', usage_metadata={'input_tokens': 2, 'output_tokens': 1, 'total_tokens': 3})
+
+    monkeypatch.setattr(siliconflow, 'ChatOpenAI', LocalModel)
+    catalog = Catalog([budget_model], configured=True)
+    route = catalog.resolve('budget', 'low', False)
+    messages = [{'role': 'user', 'content': '你好'}]
+    provider = siliconflow.SiliconFlow(SecretStr('test-token'), catalog)
+    for adapter, consent in [(provider, False), (siliconflow.SiliconFlow(None, catalog), True)]:
+        with pytest.raises(PermissionError):
+            async for _ in adapter.generate(route, messages, confirmed=consent):
+                pytest.fail('未授权或未配置时不应输出')
+    assert not calls
+    chunks = [chunk async for chunk in provider.generate(route, messages, confirmed=True)]
+    assert len(calls) == 1 and calls[0]['model'] == 'private/budget'
+    assert calls[0]['base_url'] == 'https://api.siliconflow.cn/v1'
+    assert calls[0]['extra_body'] == {'enable_thinking': True, 'thinking_budget': 1024}
+    assert len(chunks) == 1 and chunks[0].text == '你好' and chunks[0].usage['total_tokens'] == 3
+    assert '不展示' not in repr(chunks)

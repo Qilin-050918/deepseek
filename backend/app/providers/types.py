@@ -1,4 +1,16 @@
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Literal, TypedDict
+
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt, model_validator
+
+
+class Message(TypedDict):
+    role: Literal['system', 'user', 'assistant']
+    content: str
+
+
+class ModelChunk(BaseModel):
+    text: str
+    usage: dict[str, int] | None = None
 
 
 class ModelSpec(BaseModel):
@@ -10,6 +22,34 @@ class ModelSpec(BaseModel):
     model_id: str = Field(min_length=1)
     verified: bool = False
     tools: bool = False
+    thinking: Literal['none', 'binary', 'budget'] = 'none'
+    budgets: dict[Literal['low', 'medium', 'high'], PositiveInt] = Field(default_factory=dict)
+
+    @model_validator(mode='after')
+    def check_budgets(self):
+        if (self.thinking == 'budget') != bool(self.budgets):
+            raise ValueError('仅预算型模型需要配置经过验证的档位')
+        levels = [self.budgets[level] for level in self.efforts if level in self.budgets]
+        if levels != sorted(set(levels)):
+            raise ValueError('思考预算必须按档位递增')
+        return self
+
+    @property
+    def efforts(self) -> tuple[str, ...]:
+        if self.thinking == 'none':
+            return ('auto',)
+        if self.thinking == 'binary':
+            return ('auto', 'off', 'on')
+        return ('auto', 'off', *(k for k in ('low', 'medium', 'high') if k in self.budgets))
+
+    def native_params(self, effort: str) -> dict[str, bool | int]:
+        if effort not in self.efforts:
+            raise ValueError('该模型不支持所选思考强度')
+        if effort == 'auto':
+            return {}
+        if effort in ('off', 'on'):
+            return {'enable_thinking': effort == 'on'}
+        return {'enable_thinking': True, 'thinking_budget': self.budgets[effort]}
 
 
 class ModelRoute(BaseModel):
