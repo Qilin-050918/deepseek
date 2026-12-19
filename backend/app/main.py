@@ -1,0 +1,65 @@
+"""FastAPI 应用入口。"""
+
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import async_sessionmaker
+from starlette.exceptions import HTTPException
+
+from app.auth.routes import router as auth_router
+from app.auth.service import protect_writes
+from app.chat.routes import router as chat_router
+from app.config import load_settings
+from app.db import check_test_connection, make_engine
+
+
+def create_app(*, testing: bool = False) -> FastAPI:
+    settings = load_settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.sessions = None
+        if not testing and not settings.database_url:
+            yield  # 健康检查不依赖数据库
+            return
+        engine = make_engine(settings, testing=testing)
+        try:
+            if testing:
+                async with engine.connect() as connection:
+                    await check_test_connection(connection)
+            app.state.sessions = async_sessionmaker(engine, expire_on_commit=False)
+            yield
+        finally:
+            await engine.dispose()
+
+    app = FastAPI(title=settings.app_name, lifespan=lifespan, dependencies=[Depends(protect_writes)])
+    app.state.settings = settings
+    app.state.login_attempts = {}
+    app.include_router(auth_router)
+    app.include_router(chat_router)
+
+    @app.exception_handler(HTTPException)
+    async def http_error(request: Request, exc: HTTPException):
+        return JSONResponse({'code': exc.status_code, 'message': exc.detail},
+                            status_code=exc.status_code, headers=exc.headers)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_input(request: Request, exc: RequestValidationError):
+        # 不返回校验错误中的原始输入，尤其是密码。
+        return JSONResponse({'code': 422, 'message': '请检查输入内容'}, status_code=422)
+
+    @app.exception_handler(SQLAlchemyError)
+    async def database_error(request: Request, exc: SQLAlchemyError):
+        return JSONResponse({'code': 503, 'message': '数据库不可用，请检查连接和表结构'}, status_code=503)
+
+    @app.get('/api/health', summary='检查后端是否运行')
+    async def health_check() -> dict[str, str]:
+        return {'status': 'ok'}
+
+    return app
+
+
+app = create_app()

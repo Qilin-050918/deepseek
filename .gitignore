@@ -1,0 +1,25 @@
+# 本地配置与密钥
+.env
+.env.*
+!.env.example
+
+# Python 与测试缓存
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# 前端和构建产物
+node_modules/
+dist/
+build/
+
+# 用户数据及运行时文件
+backend/storage/
+backend/chroma/
+backend/.cache/
+logs/
+*.log
+.superpowers/

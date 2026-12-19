@@ -1,0 +1,3 @@
+# 使用平台预编译包，不执行可选的源码构建脚本。
+allowBuilds:
+  '@parcel/watcher': false
