@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { errorMessage, getHealth } from '../api'
+import { errorMessage, getHealth, previewModel, type ModelPreview, type ModelSelection } from '../api'
+import ModelPicker from './ModelPicker.vue'
 import { useSession } from '../auth/session'
 
 const session = useSession()
@@ -26,6 +27,42 @@ onMounted(checkConnection)
 
 const historyOpen = ref(window.innerWidth >= 1000)
 const traceOpen = ref(false)
+const selection = ref<ModelSelection | null>(null)
+const preview = ref<ModelPreview | null>(null)
+const noticeOpen = ref(false)
+const checkingModel = ref(false)
+const previewError = ref('')
+
+function resetConsent() {
+  noticeOpen.value = false
+  preview.value = null
+  previewError.value = ''
+}
+
+function selectModel(value: ModelSelection | null) {
+  resetConsent()
+  selection.value = value
+}
+
+async function confirmModel() {
+  const chosen = selection.value
+  if (!chosen || checkingModel.value) return
+  checkingModel.value = true
+  previewError.value = ''
+  try {
+    const result = await previewModel(chosen)
+    // 预检可能比切换模型更慢，旧结果不能为新选项授权。
+    if (chosen === selection.value && noticeOpen.value) {
+      preview.value = result
+      noticeOpen.value = false
+    }
+  } catch (cause) {
+    if (chosen === selection.value) previewError.value = errorMessage(cause)
+  } finally {
+    checkingModel.value = false
+  }
+}
+
 const draft = ref('')
 const input = ref<HTMLTextAreaElement>()
 
@@ -124,9 +161,30 @@ async function logout() {
         <div class="composer">
           <textarea ref="input" v-model="draft" rows="3" aria-label="输入消息" placeholder="在这里输入消息…"></textarea>
           <div class="tools">
-            <span id="draft-note">仅可编辑草稿，尚未接入模型</span>
+            <ModelPicker @change="selectModel" />
             <button disabled aria-label="发送" aria-describedby="draft-note">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-7 7 7-7 7 7" /></svg>
+            </button>
+          </div>
+        </div>
+        <div class="model-note">
+          <span id="draft-note">当前仅可编辑草稿，暂不发送消息</span>
+          <button type="button" aria-controls="model-notice" :aria-expanded="noticeOpen"
+                  :disabled="checkingModel" @click="noticeOpen = !noticeOpen">调用说明</button>
+          <span v-if="preview" role="status">
+            回答：{{ preview.answer }}
+            <template v-if="preview.router !== preview.answer"> · 工具决策：{{ preview.router }}</template>
+          </span>
+        </div>
+        <div v-if="noticeOpen" id="model-notice">
+          <strong>外部模型调用说明</strong>
+          <p>实际发送消息时，后端会将问题和必要的对话上下文发给硅基流动，可能按模型和用量产生费用。请勿输入密码、密钥或其他敏感信息。</p>
+          <p>本次只在本地预检模型和思考档位，不发送草稿，不产生模型费用。切换选项后需要重新确认。</p>
+          <span v-if="previewError" role="alert">{{ previewError }}</span>
+          <div>
+            <button type="button" aria-label="暂不使用" :disabled="checkingModel" @click="resetConsent">暂不使用</button>
+            <button type="button" aria-label="确认并预检" :disabled="!selection || checkingModel" @click="confirmModel">
+              {{ checkingModel ? '预检中…' : '确认并预检' }}
             </button>
           </div>
         </div>
@@ -138,3 +196,29 @@ async function logout() {
     </aside>
   </div>
 </template>
+
+<style scoped lang="scss">
+.model-note {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  color: #69758b;
+  gap: 8px;
+  font-size: 13px;
+  button { color: #365fee; padding: 3px 6px; }
+}
+#model-notice {
+  padding: 16px 20px;
+  background: #f3f6ff;
+  border-radius: 14px;
+  text-align: left;
+  margin-top: 10px;
+  p { margin: 6px 0; font-size: 14px; color: #475674; }
+  div { display: flex; justify-content: flex-end; gap: 8px; }
+  button { font-size: 14px; padding: 6px 12px; }
+  button:last-child { background: #365fee; color: white; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+}
+</style>
