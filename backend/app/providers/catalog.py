@@ -1,7 +1,7 @@
 import tomllib
 from pathlib import Path
 
-from app.providers.types import ModelInfo, ModelSpec
+from app.providers.types import ModelInfo, ModelRoute, ModelSpec
 
 
 class Catalog:
@@ -23,6 +23,16 @@ class Catalog:
         if not model.verified:
             return '尚未核验模型能力与费用'
         return None
+
+    def resolve(self, alias: str, effort: str, needs_tools: bool) -> ModelRoute:
+        model = self.models.get(alias)
+        if model is None:
+            raise ValueError('未知模型别名')
+        if reason := self.unavailable_reason(model):
+            raise ValueError(reason)
+        if effort != 'auto' or (needs_tools and not model.tools):
+            raise ValueError('当前模型不支持所选能力')
+        return ModelRoute(alias=alias, router=model.model_id, answer=model.model_id, effort=effort)
 
     def public_models(self) -> list[ModelInfo]:
         result = []

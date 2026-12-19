@@ -12,6 +12,14 @@ class ModelSpec(BaseModel):
     tools: bool = False
 
 
+class ModelRoute(BaseModel):
+    alias: str
+    router: str
+    answer: str
+    effort: str
+    params: dict[str, bool | int] = Field(default_factory=dict)
+
+
 class ModelInfo(BaseModel):
     alias: str
     label: str
