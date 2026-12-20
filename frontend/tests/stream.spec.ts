@@ -228,6 +228,29 @@ test('t07_08 拒绝受理的请求不留下无效的刷新编号', async () => {
   expect(next.calls.some(c => c.includes('/runs/'))).toBe(false)
 })
 
+test('刷新已结束会话以服务端选中路径为准，恢复版本和绑定模型', async () => {
+  sessionStorage.setItem('active-run:u1', JSON.stringify({ chat: 'chat', ids: ['r1'] }))
+  const { wrapper } = await page(path => {
+    if (path === '/api/runs/r1') return { ...snapshot, status: 'completed', head_id: 'old' }
+    if (path === '/api/models') return { models: ['local', 'bound'].map(alias => ({ alias, enabled: true, efforts: ['auto'] })) }
+    if (path === '/api/conversations/chat/history') return { id: 'chat', model_alias: 'bound', head_id: 'new', turns: [
+      { ...snapshot, id: 'r2', status: 'completed', head_id: 'new', answer: '当前选中回答', versions: ['old', 'new'] },
+    ] }
+  })
+  expect(wrapper.get('.answer').text()).toBe('当前选中回答')
+  expect(wrapper.findAll('[aria-label=回答版本] option')).toHaveLength(2)
+  expect((wrapper.get('[aria-label=选择模型]').element as HTMLSelectElement).value).toBe('bound')
+})
+
+test('恢复已有运行收到 404 时清除失效书签并允许发起新对话', async () => {
+  sessionStorage.setItem('active-run:u1', JSON.stringify({ chat: 'chat', ids: ['removed'] }))
+  const { wrapper } = await page(path => {
+    if (path === '/api/runs/removed') throw { response: { status: 404 } }
+  })
+  expect(sessionStorage.getItem('active-run:u1')).toBeNull()
+  expect(wrapper.find('[aria-label=重新查询]').exists()).toBe(false)
+})
+
 test('t07_08 无法确认旧运行时可显式新建会话而不重复发送', async () => {
   const fetch = vi.fn().mockRejectedValue(new Error('暂时失联'))
   vi.stubGlobal('fetch', fetch)

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { getModels, type Effort, type ModelInfo, type ModelSelection } from '../api'
 
-const emit = defineEmits<{ change: [value: ModelSelection | null] }>()
+const props = defineProps<{ bound?: string }>()
+const emit = defineEmits<{ change: [value: ModelSelection | null]; loaded: [models: ModelInfo[]] }>()
 const labels: Record<Effort, string> = {
   auto: '自动', off: '关闭', on: '开启', low: '低', medium: '中', high: '高',
 }
@@ -24,12 +25,20 @@ function switchModel() {
   publish()
 }
 
+watch(() => props.bound, value => {
+  if (!value || !models.value.length) return
+  alias.value = models.value.some(m => m.enabled && m.alias === value) ? value : ''
+  switchModel()
+})
+
 async function load() {
   loading.value = true
   failed.value = false
   try {
     models.value = await getModels()
-    alias.value = models.value.find(model => model.enabled)?.alias ?? ''
+    emit('loaded', models.value)
+    alias.value = props.bound ? (models.value.some(m => m.alias === props.bound && m.enabled) ? props.bound : '')
+      : models.value.find(model => model.enabled)?.alias ?? ''
   } catch {
     failed.value = true
     models.value = []
