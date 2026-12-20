@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import Composer from './Composer.vue'
+import Transcript from './Transcript.vue'
+import { useRuns } from '../runs/store'
 import { useRouter } from 'vue-router'
 import { errorMessage, getHealth, previewModel, type ModelPreview, type ModelSelection } from '../api'
 import ModelPicker from './ModelPicker.vue'
@@ -64,14 +67,50 @@ async function confirmModel() {
 }
 
 const draft = ref('')
-const input = ref<HTMLTextAreaElement>()
+const input = ref<InstanceType<typeof Composer>>()
+const runs = useRuns(session.user!.id)
+const started = computed(() => runs.turns.length > 0)
+const ready = computed(() => !!preview.value && !pending.value && !runs.busy && !noticeOpen.value && !checkingModel.value)
+
+onMounted(async () => {
+  await runs.restore()
+  if (runs.chatId && !session.chats.some(chat => chat.id === runs.chatId)) {
+    session.chats.unshift({ id: runs.chatId })
+  }
+})
+
+async function send(retry = false) {
+  const text = retry ? runs.current?.input.text : draft.value
+  const chosen = selection.value
+  if (!ready.value || !text?.trim() || !chosen) return
+  pending.value = true
+  error.value = ''
+  try {
+    if (!runs.chatId) {
+      await session.createChat()
+      runs.selectChat(session.chats[0].id)
+    }
+    // 创建会话期间切换了选项时，必须重新确认。
+    if (chosen !== selection.value || !preview.value) return
+    if (!retry && draft.value === text) draft.value = ''
+    await runs.send(runs.chatId, {
+      request_id: crypto.randomUUID(), text, parent_id: runs.headId,
+      models: [chosen.alias], effort: chosen.effort, confirmed: true,
+    })
+  } catch (cause) {
+    error.value = errorMessage(cause)
+  } finally {
+    pending.value = false
+  }
+}
 
 async function newChat() {
-  if (pending.value) return
+  if (pending.value || (runs.busy && !runs.error)) return
   pending.value = true
   error.value = ''
   try {
     await session.createChat()
+    runs.selectChat(session.chats[0].id)
     draft.value = ''
     input.value?.focus()
   } catch (cause) {
@@ -86,6 +125,7 @@ async function logout() {
   error.value = ''
   try {
     await session.logout()
+    runs.selectChat('')
     await router.replace('/login')
   } catch (cause) {
     error.value = errorMessage(cause)
@@ -148,8 +188,13 @@ async function logout() {
         <span class="username" :title="session.user?.username">{{ session.user?.username }}</span>
         <button aria-label="退出登录" :disabled="pending" @click="logout">退出登录</button>
       </header>
-      <div v-if="error" role="alert">{{ error }}</div>
-      <section class="welcome" aria-labelledby="greeting">
+      <div v-if="error || runs.error" role="alert">
+        {{ error || runs.error }}
+        <button v-if="runs.error" aria-label="重新查询" @click="runs.restore()">重新查询</button>
+      </div>
+      <Transcript v-if="started" :turns="runs.turns" :can-retry="ready" @retry="send(true)" />
+      <section :class="started ? 'bottom' : 'welcome'" :data-position="started ? 'bottom' : 'center'" aria-label="消息输入区">
+        <template v-if="!started">
         <svg class="illustration" viewBox="0 0 200 84" aria-hidden="true">
           <path fill="#eef5ff" d="M31 66a70 56 0 0 1 138 0Z" />
           <circle fill="#ffd98e" cx="131" cy="28" r="10" />
@@ -158,17 +203,14 @@ async function logout() {
         </svg>
         <h1 id="greeting">你好，我是<span>知舟</span></h1>
         <p>今天想聊点什么？</p>
-        <div class="composer">
-          <textarea ref="input" v-model="draft" rows="3" aria-label="输入消息" placeholder="在这里输入消息…"></textarea>
-          <div class="tools">
-            <ModelPicker @change="selectModel" />
-            <button disabled aria-label="发送" aria-describedby="draft-note">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-7 7 7-7 7 7" /></svg>
-            </button>
-          </div>
-        </div>
+        </template>
+        <Composer ref="input" v-model="draft" :ready="ready && !!draft.trim()"
+                  :running="runs.current?.status === 'running'" :can-stop="!!runs.current?.id"
+                  :stopping="runs.stopping" @send="send()" @stop="runs.stop()">
+          <ModelPicker @change="selectModel" />
+        </Composer>
         <div class="model-note">
-          <span id="draft-note">当前仅可编辑草稿，暂不发送消息</span>
+          <span id="draft-note">{{ preview ? 'Ctrl + Enter 发送' : selection ? '发送前请先确认调用说明' : '当前仅可编辑草稿，暂不发送消息' }}</span>
           <button type="button" aria-controls="model-notice" :aria-expanded="noticeOpen"
                   :disabled="checkingModel" @click="noticeOpen = !noticeOpen">调用说明</button>
           <span v-if="preview" role="status">
@@ -192,12 +234,18 @@ async function logout() {
     </main>
     <aside v-if="traceOpen" id="trace" aria-label="执行过程">
       <h2>执行过程</h2>
-      <p class="empty">暂无执行记录</p>
+      <p v-if="!runs.current" class="empty">暂无执行记录</p>
+      <div v-else class="empty">
+        <p>回答模型：{{ runs.current.input.models[0] }}</p>
+        <p>实际思考档位：{{ runs.current.effort ?? '未提供' }}</p>
+        <p>总用量：{{ runs.current.tokens ?? '未提供' }}</p>
+      </div>
     </aside>
   </div>
 </template>
 
 <style scoped lang="scss">
+.bottom { width: min(736px, 88%); margin: 0 auto 20px; max-height: 64vh; overflow-y: auto; padding: 6px; }
 .model-note {
   margin-top: 10px;
   display: flex;
