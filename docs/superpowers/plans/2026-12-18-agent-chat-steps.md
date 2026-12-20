@@ -197,56 +197,58 @@
 
 前置：T06。P:branches。
 
-- [ ] T10.01 P 同一问题重新回答 → `assert len(versions)==2 and original_text==before`。
-- [ ] T10.02 P 从第二轮创建分支 → `assert branch_path==original_path[:4]`，不含第三轮、旧摘要或后续检查点。
-- [ ] T10.03 P 编辑旧问题 → `assert original_path==before and edited.parent_id==copied_parent_id`。
-- [ ] T10.04 P 从版本 B 切回 A → `assert context==path_a`，不拼接 B 的后续回答。
-- [ ] T10.05 P 预览删除中间节点但不确认 → `assert affected_ids==expected_suffix and rows==before`。
-- [ ] T10.06 P 确认删除选中路径 → `assert removed_ids==expected_suffix and sibling_exists`。
-- [ ] T10.07 P 移入回收站再恢复 → `assert visible_counts==[1,0,1]`，乙恢复甲的资源为 404。
-- [ ] T10.08 P 模拟第 29 天和第 30 天清理 → `assert purged_counts==[0,1]`，关联执行记录一并回收。
+- [x] T10.01 P 同一问题重新回答 → `assert len(versions)==2 and original_text==before`。
+- [x] T10.02 P 从第二轮创建分支 → `assert branch_path==original_path[:4]`，不含第三轮、旧摘要或后续检查点。
+- [x] T10.03 P 编辑旧问题 → `assert original_path==before and edited.parent_id==copied_parent_id`。
+- [x] T10.04 P 从版本 B 切回 A → `assert context==path_a`，不拼接 B 的后续回答。
+- [x] T10.05 P 预览删除中间节点但不确认 → `assert affected_ids==expected_suffix and rows==before`。
+- [x] T10.06 P 确认删除选中路径 → `assert removed_ids==expected_suffix and sibling_exists`。
+- [x] T10.07 P 移入回收站再恢复 → `assert visible_counts==[1,0,1]`，乙恢复甲的资源为 404。
+- [x] T10.08 P 模拟第 29 天和第 30 天清理 → `assert purged_counts==[0,1]`，关联执行记录一并回收。
 
 ### T11 · 短期记忆和临时对话
 
 前置：T08、T10。P:context，V:temporary。
 
-- [ ] T11.01 P 同一会话追问前一轮的代号 → `assert marker in next_messages`。
-- [ ] T11.02 P 同用户新会话或另一候选 → `assert marker not in other_checkpoint`。
-- [ ] T11.03 P 历史超出窗口 → `assert used+reserved<=window and latest_turn in context`，仅压缩早期完整轮次。
-- [ ] T11.04 P 摘要服务失败 → `assert warning and latest_turn in fallback`，原始记录不被覆盖。
-- [ ] T11.05 P 编辑摘要覆盖范围内的消息 → `assert stale_summary not in rebuilt`。
-- [ ] T11.06 P 普通会话重建进程内状态 → `assert rebuilt_path==selected_db_path`。
-- [ ] T11.07 P 临时会话多轮对话 → `assert can_follow_up and durable_chat_writes==0`，不生成标题。
-- [ ] T11.08 P 参数化关闭、退出、空闲 30 分钟 → `assert remaining_checkpoints==0`；空闲 29 分钟仍可追问。
-- [ ] T11.09 V 临时会话刷新前 → `expect(warning).toContain('不恢复')`，不提供收藏入口。
+- [x] T11.01 P 同一会话追问前一轮的代号 → `assert marker in next_messages`。
+- [x] T11.02 P 同用户新会话或另一候选 → `assert marker not in other_checkpoint`。
+- [x] T11.03 P 历史超出窗口 → `assert used+reserved<=window and latest_turn in context`，仅压缩早期完整轮次。
+- [x] T11.04 P 摘要服务失败 → `assert warning and latest_turn in fallback`，原始记录不被覆盖。
+- [x] T11.05 P 编辑摘要覆盖范围内的消息 → `assert stale_summary not in rebuilt`。
+- [x] T11.06 P 普通会话重建进程内状态 → `assert rebuilt_path==selected_db_path`。
+- [x] T11.07 P 临时会话多轮对话 → `assert can_follow_up and durable_chat_writes==0`，不生成标题。
+- [x] T11.08 P 参数化关闭、退出、空闲 30 分钟 → `assert remaining_checkpoints==0`；空闲 29 分钟仍可追问。
+- [x] T11.09 V 临时会话刷新前 → `expect(warning).toContain('不恢复')`，不提供收藏入口。
 
 ### T12 · 长期记忆的增删改查
 
 前置：T11，临时 ChromaDB 集合、固定向量。P:memories，V:memories。
 
-- [ ] T12.01 P 用户只陈述偏好未要求保存 → `assert writes==0`，敏感内容不自动保存。
-- [ ] T12.02 P 主动要求记住偏好后另开普通会话 → `assert recalled==[preference]`。
-- [ ] T12.03 P 乙查询与甲相同的关键词 → `assert owner_marker not in recalled`。
-- [ ] T12.04 P 更新记忆但旧向量仍在 → `assert old_version not in hit_versions`。
-- [ ] T12.05 P 索引服务离线时删除记忆，模拟旧命中 → `assert recall_after_delete==[]`，清理任务可重试。
-- [ ] T12.06 P 临时对话 → `assert memory_reads==memory_writes==0`。
-- [ ] T12.07 P 普通历史永久删除 → `assert explicitly_saved_memory_still_exists`。
-- [ ] T12.08 V 打开记忆页修改、重新加载 → `expect(shownText).toBe(newText)`，删除后列表不再显示。
+- [x] T12.01 P 用户只陈述偏好未要求保存 → `assert writes==0`，敏感内容不自动保存。
+- [x] T12.02 P 主动要求记住偏好后另开普通会话 → `assert recalled==[preference]`。
+- [x] T12.03 P 乙查询与甲相同的关键词 → `assert owner_marker not in recalled`。
+- [x] T12.04 P 更新记忆但旧向量仍在 → `assert old_version not in hit_versions`。
+- [x] T12.05 P 索引服务离线时删除记忆，模拟旧命中 → `assert recall_after_delete==[]`，清理任务可重试。
+- [x] T12.06 P 临时对话 → `assert memory_reads==memory_writes==0`。
+- [x] T12.07 P 普通历史永久删除 → `assert explicitly_saved_memory_still_exists`。
+- [x] T12.08 V 打开记忆页修改、重新加载 → `expect(shownText).toBe(newText)`，删除后列表不再显示。
 
 ### T13 · 侧栏、分类与导出
 
 前置：T10–T12。P:catalog，V:sidebar。
 
-- [ ] T13.01 P 首次回答生成标题失败 → `assert title==first_message_excerpt`，用户改名后不再被覆盖。
-- [ ] T13.02 P 分别按标题和消息搜索 → `assert ids==expected_owned_ids`，不含回收站和临时对话。
-- [ ] T13.03 P 相同创建时间的多条记录游标分页 → `assert len(set(ids))==len(ids)==total`。
-- [ ] T13.04 V 固定时钟跨零点 → `expect(groups).toEqual(['今天','昨天','最近 7 天'])`，每条只出现一次。
-- [ ] T13.05 V 置顶较早会话 → `expect(firstId).toBe(pinnedId)`，取消置顶后恢复日期顺序。
-- [ ] T13.06 V 分别移入文件夹、收藏、归档 → 每个筛选视图 `expect(ids).toEqual(expectedIds)`，不改变消息正文。
-- [ ] T13.07 V 批量移至回收站 → `expect(removedIds).toEqual(selectedIds)`，取消清空不删除任何记录。
-- [ ] T13.08 V 登录后恢复上次会话 → `expect(activeId).toBe(lastAccessibleId)`，已失权时回到新会话。
-- [ ] T13.09 P 参数化导出 Markdown、PDF、JSON → `assert selected in decoded and alternate not in decoded`，均不含密钥、私有路径或隐藏字段。
-- [ ] T13.10 L 阶段演示：保存学习偏好，分支继续，切换临时对话再退出 → 历史中只有普通会话和分支，导出的 PDF 中文可读。
+- [x] T13.01 P 首次回答生成标题失败 → `assert title==first_message_excerpt`，用户改名后不再被覆盖。
+- [x] T13.02 P 分别按标题和消息搜索 → `assert ids==expected_owned_ids`，不含回收站和临时对话。
+- [x] T13.03 P 相同创建时间的多条记录游标分页 → `assert len(set(ids))==len(ids)==total`。
+- [x] T13.04 V 固定时钟跨零点 → `expect(groups).toEqual(['今天','昨天','最近 7 天'])`，每条只出现一次。
+- [x] T13.05 V 置顶较早会话 → `expect(firstId).toBe(pinnedId)`，取消置顶后恢复日期顺序。
+- [x] T13.06 V 分别移入文件夹、收藏、归档 → 每个筛选视图 `expect(ids).toEqual(expectedIds)`，不改变消息正文。
+- [x] T13.07 V 批量移至回收站 → `expect(removedIds).toEqual(selectedIds)`，取消清空不删除任何记录。
+- [x] T13.08 V 登录后恢复上次会话 → `expect(activeId).toBe(lastAccessibleId)`，已失权时回到新会话。
+- [x] T13.09 P 参数化导出 Markdown、PDF、JSON → `assert selected in decoded and alternate not in decoded`，均不含密钥、私有路径或隐藏字段。
+- [x] T13.10 L 阶段演示：保存学习偏好，分支继续，切换临时对话再退出 → 历史中只有普通会话和分支，导出的 PDF 中文可读。
+
+**2026-12-20 阶段 05 本机验收：35/35。** 独立测试库 `0003_runs` → `0006_memories`，重复升级与结构检查通过。后端 138/138、前端 46/46，类型检查、构建和锁文件检查通过。Chrome 验证主动保存学习偏好、只读召回、创建分支后继续、临时对话退出清理及再次登录恢复分支。仅两条普通会话，PDF 中文抽取通过。复测第四课离线搜索和刷新。测试账号已清理；未改开发库，未调用付费模型、嵌入或真实搜索。详见[第五课](../../learning/05.md)。
 
 ## 06 · 附件、文档和知识库
 
