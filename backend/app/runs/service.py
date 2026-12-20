@@ -1,0 +1,83 @@
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth.types import Scope
+from app.chat.models import Conversation, Message, MessageVersion
+from app.providers.catalog import Catalog
+from app.runs.models import Candidate, Run, RunEvent, new_id
+from app.runs.types import RunInput
+
+
+async def owned_run(db: AsyncSession, scope: Scope, run_id: str) -> Run:
+    run = await db.scalar(select(Run).join(Conversation).where(
+        Run.id == run_id, Run.user_id == scope.user_id, Conversation.user_id == scope.user_id,
+    ))
+    if not run:
+        raise HTTPException(404, '运行不存在')
+    return run
+
+
+async def by_request(db: AsyncSession, scope: Scope, chat_id: str, request_id: str) -> Run:
+    run = await db.scalar(select(Run).join(Conversation).where(
+        Run.chat_id == chat_id, Run.request_id == request_id,
+        Run.user_id == scope.user_id, Conversation.user_id == scope.user_id,
+    ))
+    if not run:
+        raise HTTPException(404, '运行不存在')
+    return run
+
+
+async def snapshot(db: AsyncSession, run: Run) -> dict:
+    candidate = await db.scalar(select(Candidate).where(Candidate.run_id == run.id))
+    answer = await db.get(MessageVersion, candidate.version_id)
+    last = await db.get(RunEvent, (run.id, run.seq)) if run.seq else None
+    usage = await db.scalar(select(RunEvent.data).where(RunEvent.run_id == run.id,
+                            RunEvent.type == 'usage').order_by(RunEvent.seq.desc()).limit(1))
+    return {'id': run.id, 'chat_id': run.chat_id, 'status': run.status, 'seq': run.seq,
+            'effort': candidate.effort, 'usage': usage,
+            'input': run.body, 'answer': answer.text, 'candidate_id': candidate.id,
+            'head_id': answer.id if run.status == 'completed' else run.body['parent_id'],
+            'error': last.data.get('message') if last else None}
+
+
+async def begin(db: AsyncSession, scope: Scope, chat_id: str, body: RunInput,
+                catalog: Catalog) -> tuple[Run, bool]:
+    # 结束鉴权查询的旧快照，拿到会话锁后再读取最新的请求和运行状态。
+    await db.commit()
+    chat = await db.scalar(select(Conversation).where(
+        Conversation.id == chat_id, Conversation.user_id == scope.user_id,
+    ).with_for_update())
+    if not chat:
+        raise HTTPException(404, '会话不存在')
+    payload = body.model_dump(mode='json')
+    existing = await db.scalar(select(Run).where(Run.chat_id == chat_id, Run.user_id == scope.user_id,
+                                                 Run.request_id == payload['request_id']))
+    if existing:
+        if existing.body != payload:
+            raise HTTPException(409, '请求编号已用于其他内容')
+        return existing, False
+    active = await db.scalar(select(Run.id).where(Run.chat_id == chat_id, Run.status == 'running'))
+    if active:
+        raise HTTPException(409, '当前会话已有回答正在生成')
+    try:
+        route = catalog.resolve(body.models[0], body.effort, False, text=body.text)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    if payload['parent_id'] != chat.head_id:
+        raise HTTPException(409, '会话已更新，请刷新后重试')
+    run = Run(chat_id=chat.id, user_id=scope.user_id, request_id=payload['request_id'], body=payload)
+    db.add(run)
+    await db.flush()
+    question = Message(chat_id=chat.id, run_id=run.id, role='user')
+    answer = Message(chat_id=chat.id, run_id=run.id, role='assistant')
+    db.add_all([question, answer])
+    await db.flush()
+    prompt = MessageVersion(id=new_id(), message_id=question.id, parent_id=chat.head_id,
+                            text=body.text, status='completed')
+    reply = MessageVersion(id=new_id(), message_id=answer.id, parent_id=prompt.id,
+                           text='', status='running')
+    candidate = Candidate(run_id=run.id, alias=route.alias, effort=route.effort, version_id=reply.id)
+    db.add_all([prompt, reply, candidate])
+    await db.commit()
+    return run, True

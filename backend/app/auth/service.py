@@ -115,6 +115,10 @@ async def require_scope(request: Request, db: Database) -> Scope:
     if (not session or session.user_id != payload['sub'] or session.revoked
             or session.expires_at <= now() or payload['exp'] <= now()):
         raise unauthorized
+    # 标签页共享 Cookie。页面显示的身份只用作前置条件，不用来确定资源所有者。
+    expected = request.headers.get('X-Workspace-User')
+    if expected is not None and expected != session.user_id:
+        raise HTTPException(409, '登录账号已切换，请刷新并重新确认身份')
     return Scope(session.user_id, session.id)
 
 
