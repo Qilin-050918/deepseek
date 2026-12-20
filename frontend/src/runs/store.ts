@@ -44,13 +44,16 @@ export function useRuns(userId: string) {
   }
   onUnmounted(() => reset())
 
-  function selectChat(id: string) {
+  const temporary = ref(false)
+  function selectChat(id: string, ephemeral = false) {
     reset(id)
+    temporary.value = ephemeral
     sessionStorage.removeItem(key)
   }
 
   // 只存当前标签页的编号。首帧之前用请求编号，收到后替换成运行编号。
   function remember(pending?: string) {
+    if (temporary.value) return
     const ids = turns.value.map(t => t.id).filter(Boolean)
     if (!pending && !ids.length) sessionStorage.removeItem(key)
     else sessionStorage.setItem(key, JSON.stringify({ chat: chatId.value, ids, pending }))
@@ -70,7 +73,9 @@ export function useRuns(userId: string) {
   }
 
   async function restore(attempt = 0) {
-    const saved = sessionStorage.getItem(key)
+    const active = current.value
+    const saved = temporary.value && active ? JSON.stringify({ chat: chatId.value, ids: active.id ? [active.id] : [],
+      pending: active.id ? undefined : active.input.request_id }) : sessionStorage.getItem(key)
     if (!saved || stopping.value || restoring.value) return
     const version = generation
     clearTimeout(timer)
@@ -154,7 +159,7 @@ export function useRuns(userId: string) {
         if (event.type === 'run.started') turn.effort = event.data.effort
         if (event.type === 'answer.delta') appendDelta(turn.answers, event)
         if (event.type === 'usage') turn.tokens = event.data.total_tokens
-        if (event.type === 'citation' || event.type.startsWith('node.') || event.type.startsWith('tool.')) {
+        if (event.type === 'context.warning' || event.type === 'citation' || event.type.startsWith('node.') || event.type.startsWith('tool.')) {
           turn.trace ??= []
           turn.trace.push(event)
         }
@@ -204,5 +209,5 @@ export function useRuns(userId: string) {
     }
   }
 
-  return reactive({ chatId, headId, turns, current, busy, stopping, error, send, stop, restore, selectChat })
+  return reactive({ temporary, chatId, headId, turns, current, busy, stopping, error, send, stop, restore, selectChat })
 }

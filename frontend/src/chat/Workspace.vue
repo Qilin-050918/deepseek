@@ -5,7 +5,7 @@ import Transcript from './Transcript.vue'
 import TracePanel from '../runs/TracePanel.vue'
 import { useRuns } from '../runs/store'
 import { useRouter } from 'vue-router'
-import { errorMessage, getHealth, previewModel, type ModelPreview, type ModelSelection } from '../api'
+import { errorMessage, getHealth, post, previewModel, type ModelPreview, type ModelSelection } from '../api'
 import ModelPicker from './ModelPicker.vue'
 import { useSession } from '../auth/session'
 
@@ -105,7 +105,29 @@ async function send(retry = false) {
   }
 }
 
+async function toggleTemporary() {
+  if (pending.value || (runs.busy && !runs.error)) return
+  pending.value = true
+  error.value = ''
+  try {
+    if (runs.temporary) {
+      await post(`/conversations/${runs.chatId}/close`, undefined, session.user!.id)
+      runs.selectChat('')
+    } else {
+      const chat = await post<{ id: string }>('/conversations', { temporary: true }, session.user!.id)
+      runs.selectChat(chat.id, true)
+    }
+    draft.value = ''
+    resetConsent()
+  } catch (cause) {
+    error.value = errorMessage(cause)
+  } finally {
+    pending.value = false
+  }
+}
+
 async function newChat() {
+  if (runs.temporary) return toggleTemporary()
   if (pending.value || (runs.busy && !runs.error)) return
   pending.value = true
   error.value = ''
@@ -169,7 +191,10 @@ async function logout() {
             <rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9 4v16" />
           </svg>
         </button>
-        <strong>新对话</strong>
+        <strong>{{ runs.temporary ? '临时对话' : '新对话' }}</strong>
+        <button :disabled="pending" :aria-label="runs.temporary ? '关闭临时对话' : '临时对话'" @click="toggleTemporary">
+          {{ runs.temporary ? '关闭临时对话' : '临时对话' }}
+        </button>
         <div class="connection" :class="connection" role="status">
           {{ statusText[connection] }}
           <button v-if="connection === 'offline'" aria-label="重试" @click="checkConnection">重试</button>
@@ -189,6 +214,7 @@ async function logout() {
         <span class="username" :title="session.user?.username">{{ session.user?.username }}</span>
         <button aria-label="退出登录" :disabled="pending" @click="logout">退出登录</button>
       </header>
+      <p v-if="runs.temporary" role="status" class="model-note">临时对话不保存到历史，刷新后不恢复，空闲 30 分钟自动清理。</p>
       <div v-if="error || runs.error" role="alert">
         {{ error || runs.error }}
         <button v-if="runs.error" aria-label="重新查询" @click="runs.restore()">重新查询</button>
