@@ -19,6 +19,7 @@ watch(() => props.turns.at(-1), () => {
       <div class="question">{{ turn.input.text }}</div>
       <strong>知舟</strong>
       <div v-for="(text, id) in turn.answers" :key="id" class="answer">{{ text }}</div>
+      <p v-for="event in turn.trace?.filter(e => e.type === 'context.warning')" :key="event.seq" class="status">{{ event.data.message }}</p>
       <Citations :events="turn.trace" />
       <div class="status" v-if="turn.status !== 'completed'">
         <span>{{ turn.error || labels[turn.status] }}</span>
