@@ -12,6 +12,8 @@ from app.auth.types import Scope
 from app.chat.history import path
 from app.chat.models import Conversation, MessageVersion
 from app.memory.context import build_context, cost
+from app.memory.models import Memory
+from app.memory.service import recall
 from app.providers.siliconflow import SiliconFlow
 from app.runs.models import Candidate, Citation, Run, RunEvent
 from app.runs.types import Event, RunInput
@@ -137,6 +139,15 @@ async def events(state, scope: Scope, run: Run, stop: asyncio.Event, temporary=N
         provider = state.provider or SiliconFlow(state.settings.siliconflow_api_key, state.catalog)
         ctx = TaskContext(scope, chat, run, candidate_id, Budget(), stop, provider, route, messages, state.search,
                           temporary=temporary is not None, sessions=None if temporary else sessions, version_ids=versions)
+        if not temporary and route.use_tools:
+            async with sessions() as db:
+                enabled = await db.scalar(select(Memory.id).where(
+                    Memory.user_id == scope.user_id, Memory.text.is_not(None)).limit(1))
+            if enabled:
+                async def read_memory(query):
+                    async with sessions() as db:
+                        return await recall(db, state.vectors, scope, query)
+                ctx.recall = read_memory
         specs = [state.catalog.models[a] for a in {route.alias, route.router_alias}]
         window = min(m.context_window for m in specs)
         reserved = max(m.reserved_tokens for m in specs) + cost([{'role': 'user', 'content': body['text']}])
