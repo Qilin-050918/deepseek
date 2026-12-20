@@ -63,7 +63,17 @@ class Catalog:
             router = fallback
             router_params = router.native_params('off' if 'off' in router.efforts else 'auto')
         return ModelRoute(alias=alias, router_alias=router.alias, router=router.model_id,
-                          router_params=router_params, answer=model.model_id, effort=effort, params=params)
+                          router_params=router_params, answer=model.model_id, effort=effort, params=params,
+                          use_tools=needs_tools)
+
+    def for_chat(self, alias: str, effort: str, *, text: str = '', needs_tools: bool = False) -> ModelRoute:
+        # 无兼容工具模型时保留普通聊天；显式要求工具的预检仍严格报错。
+        direct = self.resolve(alias, effort, False, text=text)
+        compatible = any(m.tools and not self.unavailable_reason(m) and (
+            m.model_id != direct.answer or (m.alias == alias and (
+                m.tools_with_thinking or not direct.params.get('enable_thinking')))
+        ) for m in self.models.values())
+        return self.resolve(alias, direct.effort, True) if compatible or needs_tools else direct
 
     def public_models(self) -> list[ModelInfo]:
         result = []

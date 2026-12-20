@@ -9,6 +9,8 @@ dependencies = [
     "asyncmy>=0.2.10",
     "cryptography>=51.0.1",
     "fastapi",
+    "httpx",
+    "langgraph>=1,<2",
     "langchain-openai>=1,<2",
     "langchain[openai]>=1.0,<2",
     "pydantic-settings",
@@ -19,7 +21,6 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "httpx",
     "pytest",
     "pytest-asyncio",
 ]

@@ -1,0 +1,27 @@
+from asyncio import Event
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+
+from app.agents.search import Source
+
+from app.agents.budget import Budget
+from app.auth.types import Scope
+from app.chat.models import Conversation
+from app.providers.siliconflow import SiliconFlow
+from app.providers.types import Message, ModelRoute
+from app.runs.models import Run
+
+
+@dataclass
+class TaskContext:
+    scope: Scope
+    chat: Conversation
+    run: Run
+    candidate_id: str
+    budget: Budget
+    cancelled: Event
+    provider: SiliconFlow
+    route: ModelRoute
+    history: list[Message]
+    search: Callable[[str], Awaitable[list[dict]]] | None = None
+    sources: list[Source] = field(default_factory=list)
