@@ -1,6 +1,11 @@
 """FastAPI 应用入口。"""
 
+import asyncio
+from time import monotonic
 from contextlib import asynccontextmanager
+
+
+from app.memory.ephemeral import TemporaryStore
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -14,6 +19,7 @@ from app.agents.search import Tavily
 from app.auth.routes import router as auth_router
 from app.auth.service import protect_writes
 from app.chat.routes import router as chat_router
+from app.chat.trash import purge_due, utcnow
 from app.config import load_settings
 from app.db import check_test_connection, make_engine
 from app.providers.catalog import Catalog
@@ -42,7 +48,36 @@ def create_app(*, testing: bool = False) -> FastAPI:
                 ready = await conn.run_sync(lambda sync: inspect(sync).has_table('runs'))
             if ready:
                 await recover(app.state.sessions)
-            yield
+
+            async def expire_idle():
+                while True:
+                    await asyncio.sleep(30)
+                    app.state.temporary.expire(monotonic())
+
+            async def purge_trash():
+                while True:
+                    try:
+                        async with app.state.sessions() as db:
+                            await purge_due(db, utcnow(), None)
+                    except SQLAlchemyError:
+                        # 暂时断连时下一轮继续，不影响临时会话清理。
+                        pass
+                    await asyncio.sleep(3600)
+
+            cleaners = [asyncio.create_task(expire_idle())]
+            if ready and not testing:
+                async with engine.connect() as conn:
+                    migrated = await conn.run_sync(lambda sync: inspect(sync).has_table('chat_summaries'))
+                if migrated:
+                    cleaners.append(asyncio.create_task(purge_trash()))
+            try:
+                yield
+            finally:
+                for cleaner in cleaners:
+                    cleaner.cancel()
+                await asyncio.gather(*cleaners, return_exceptions=True)
+                for chat in list(app.state.temporary.chats.values()):
+                    app.state.temporary.close(chat.scope)
         finally:
             await engine.dispose()
 
@@ -53,6 +88,7 @@ def create_app(*, testing: bool = False) -> FastAPI:
     search_key = settings.tavily_api_key
     app.state.search = Tavily(search_key) if not testing and search_key and search_key.get_secret_value().strip() else None
     app.state.stops = {}
+    app.state.temporary = TemporaryStore(app.state.stops)
     key = settings.siliconflow_api_key
     app.state.catalog = Catalog.load(settings.model_catalog, configured=bool(
         not testing and key and key.get_secret_value().strip()

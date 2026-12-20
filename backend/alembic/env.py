@@ -7,6 +7,7 @@ from sqlalchemy import Connection
 
 from app.auth import models as auth_models
 from app.chat import models as chat_models
+from app.memory import models as memory_models
 from app.runs import models as run_models
 from app.config import load_settings
 from app.db import Base, check_test_connection, make_engine

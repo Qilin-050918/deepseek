@@ -11,6 +11,7 @@ from app.agents.state import TaskContext
 from app.auth.types import Scope
 from app.chat.history import path
 from app.chat.models import Conversation, MessageVersion
+from app.memory.context import build_context, cost
 from app.providers.siliconflow import SiliconFlow
 from app.runs.models import Candidate, Citation, Run, RunEvent
 from app.runs.types import Event, RunInput
@@ -76,7 +77,8 @@ async def recover(sessions):
 
 class RunResponse(StreamingResponse):
     """将 ASGI 断线与数据库事务隔离，结束响应前等待生产者落盘。"""
-    def __init__(self, state, scope: Scope, run: Run):
+    def __init__(self, state, scope: Scope, run: Run, temporary=None):
+        self.temporary = temporary
         self.state, self.owner, self.run = state, scope, run
         self.queue = asyncio.Queue()
         self.stop = state.stops[run.id] = asyncio.Event()
@@ -89,7 +91,7 @@ class RunResponse(StreamingResponse):
 
     async def produce(self):
         try:
-            async for event in events(self.state, self.owner, self.run, self.stop):
+            async for event in events(self.state, self.owner, self.run, self.stop, self.temporary):
                 self.queue.put_nowait(event)
         finally:
             self.state.stops.pop(self.run.id, None)
@@ -104,32 +106,58 @@ class RunResponse(StreamingResponse):
             await asyncio.shield(producer)
 
 
-async def events(state, scope: Scope, run: Run, stop: asyncio.Event):
+async def events(state, scope: Scope, run: Run, stop: asyncio.Event, temporary=None):
     sessions = state.sessions
     body = run.body
+
+    async def save(kind, data):
+        if temporary is None:
+            return await record(sessions, run.id, kind, data)
+        if run.id not in temporary.runs:
+            return Event(run_id=run.id, seq=run.seq + 1, type='run.cancelled', data={})
+        return temporary.record(run.id, kind, data)
+
     try:
         route = state.catalog.for_chat(body['models'][0], body['effort'], text=body['text'])
-        started = await record(sessions, run.id, 'run.started', {'chat_id': run.chat_id, 'effort': route.effort})
+        started = await save('run.started', {'chat_id': run.chat_id, 'effort': route.effort})
         yield started
         if started.type != 'run.started':
             return
-        async with sessions() as db:
-            messages = await path(db, scope, run.chat_id, body['parent_id'])
-            if body.get('regenerate_id'):
-                messages = messages[:-2]
-            chat = await db.get(Conversation, run.chat_id)
-            candidate_id = await db.scalar(select(Candidate.id).where(Candidate.run_id == run.id))
+        versions = []
+        if temporary:
+            chat, messages = temporary.chat, temporary.history.copy()
+            candidate_id = temporary.runs[run.id][1]['candidate_id']
+        else:
+            async with sessions() as db:
+                messages = await path(db, scope, run.chat_id, body['parent_id'], versions)
+                if body.get('regenerate_id'):
+                    messages, versions = messages[:-2], versions[:-2]
+                chat = await db.get(Conversation, run.chat_id)
+                candidate_id = await db.scalar(select(Candidate.id).where(Candidate.run_id == run.id))
         provider = state.provider or SiliconFlow(state.settings.siliconflow_api_key, state.catalog)
-        ctx = TaskContext(scope, chat, run, candidate_id, Budget(), stop, provider, route, messages, state.search)
+        ctx = TaskContext(scope, chat, run, candidate_id, Budget(), stop, provider, route, messages, state.search,
+                          temporary=temporary is not None, sessions=None if temporary else sessions, version_ids=versions)
+        specs = [state.catalog.models[a] for a in {route.alias, route.router_alias}]
+        window = min(m.context_window for m in specs)
+        reserved = max(m.reserved_tokens for m in specs) + cost([{'role': 'user', 'content': body['text']}])
+        if reserved > window:
+            yield await save('run.failed', {'message': '当前问题超出模型窗口，请缩短后重试'})
+            return
+        ctx.history = await build_context(ctx, window, reserved)
+        if ctx.warning:
+            warning = await save('context.warning', {'message': ctx.warning})
+            yield warning
+            if warning.type != 'context.warning':
+                return
         source = run_single(ctx, RunInput.model_validate(body))
         async with aclosing(chunks(source, stop)) as parts:
             async for part in parts:
-                event = await record(sessions, run.id, part.type, part.data)
+                event = await save(part.type, part.data)
                 if event.type != part.type:
                     stop.set()
                     break
                 yield event
-        yield await record(sessions, run.id, 'run.cancelled' if stop.is_set() else 'run.completed', {})
+        yield await save('run.cancelled' if stop.is_set() else 'run.completed', {})
     except Exception:
         # SDK 异常可能包含密钥、提示词或上游原始响应，不能原样写入事件。
-        yield await record(sessions, run.id, 'run.failed', {'message': '生成失败或服务繁忙，请稍后重试'})
+        yield await save('run.failed', {'message': '生成失败或服务繁忙，请稍后重试'})
