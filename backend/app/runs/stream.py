@@ -1,0 +1,132 @@
+"""对外只发送已经提交的可见事件，模型等待期间不占数据库连接。"""
+import asyncio
+from contextlib import aclosing
+
+from fastapi.responses import StreamingResponse
+from sqlalchemy import select
+
+from app.auth.types import Scope
+from app.chat.history import path
+from app.chat.models import Conversation, MessageVersion
+from app.providers.siliconflow import SiliconFlow
+from app.runs.models import Candidate, Run, RunEvent
+from app.runs.types import Event
+
+
+async def record(sessions, run_id: str, kind: str, data: dict) -> Event:
+    async with sessions.begin() as db:
+        # 序号、正文、终态共用行锁。落败的一方返回已提交的终态，不再追加事件。
+        run = await db.get(Run, run_id, with_for_update=True)
+        if run.status != 'running':
+            return Event.model_validate(await db.get(RunEvent, (run.id, run.seq)))
+        candidate = await db.scalar(select(Candidate).where(Candidate.run_id == run_id))
+        answer = await db.get(MessageVersion, candidate.version_id)
+        if kind == 'run.completed' and not answer.text.strip():
+            kind, data = 'run.failed', {'message': '模型没有返回有效正文，请重试'}
+        if kind == 'answer.delta':
+            answer.text += data['text']
+        elif kind in ('run.completed', 'run.cancelled', 'run.failed'):
+            run.status = answer.status = data.get('status', kind.split('.')[1])
+            if kind == 'run.completed':
+                chat = await db.get(Conversation, run.chat_id)
+                chat.head_id = answer.id
+                data = {'head_id': answer.id}
+        run.seq += 1
+        event = RunEvent(run_id=run.id, seq=run.seq, type=kind, data=data,
+                         candidate_id=None if kind.startswith('run.') else candidate.id)
+        db.add(event)
+        return Event.model_validate(event)
+
+
+async def chunks(source, stop: asyncio.Event):
+    """上游暂停时也能及时退出；取消的是读取任务，而不是写数据库的事务。"""
+    stopped = asyncio.create_task(stop.wait())
+    try:
+        async with aclosing(source):
+            while not stop.is_set():
+                next_part = asyncio.create_task(anext(source, None))
+                try:
+                    await asyncio.wait([stopped, next_part], return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    if not next_part.done():
+                        next_part.cancel()
+                        await asyncio.gather(next_part, return_exceptions=True)
+                if stop.is_set():
+                    break
+                part = next_part.result()
+                if part is None:
+                    break
+                yield part
+    finally:
+        stopped.cancel()
+        await asyncio.gather(stopped, return_exceptions=True)
+
+
+async def recover(sessions):
+    async with sessions() as db:
+        ids = list(await db.scalars(select(Run.id).where(Run.status == 'running')))
+    for run_id in ids:
+        await record(sessions, run_id, 'run.failed', {'status': 'interrupted', 'message': '服务重启，生成已中断，请手动重试'})
+
+
+class RunResponse(StreamingResponse):
+    """将 ASGI 断线与数据库事务隔离，结束响应前等待生产者落盘。"""
+    def __init__(self, state, scope: Scope, run: Run):
+        self.state, self.owner, self.run = state, scope, run
+        self.queue = asyncio.Queue()
+        self.stop = state.stops[run.id] = asyncio.Event()
+        super().__init__(self.frames(), media_type='text/event-stream',
+                         headers={'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
+
+    async def frames(self):
+        while (event := await self.queue.get()) is not None:
+            yield f'data: {event.model_dump_json()}\n\n'
+
+    async def produce(self):
+        try:
+            async for event in events(self.state, self.owner, self.run, self.stop):
+                self.queue.put_nowait(event)
+        finally:
+            self.state.stops.pop(self.run.id, None)
+            self.queue.put_nowait(None)
+
+    async def __call__(self, scope, receive, send):
+        producer = asyncio.create_task(self.produce())
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self.stop.set()
+            await asyncio.shield(producer)
+
+
+async def events(state, scope: Scope, run: Run, stop: asyncio.Event):
+    sessions = state.sessions
+    body = run.body
+    try:
+        route = state.catalog.resolve(body['models'][0], body['effort'], False, text=body['text'])
+        started = await record(sessions, run.id, 'run.started', {'chat_id': run.chat_id, 'effort': route.effort})
+        yield started
+        if started.type != 'run.started':
+            return
+        async with sessions() as db:
+            messages = await path(db, scope, run.chat_id, body['parent_id'])
+        messages.append({'role': 'user', 'content': body['text']})
+        provider = state.provider or SiliconFlow(state.settings.siliconflow_api_key, state.catalog)
+        source = provider.generate(route, messages, confirmed=body['confirmed'])
+        async with aclosing(chunks(source, stop)) as parts:
+            async for part in parts:
+                for kind, data in [('answer.delta', {'text': part.text} if part.text else None),
+                                   ('usage', part.usage)]:
+                    if data:
+                        event = await record(sessions, run.id, kind, data)
+                        # 取消已经抢先提交时，先关闭上游。即使关闭报错，也仅在收尾时发一次终态。
+                        if event.type != kind:
+                            stop.set()
+                            break
+                        yield event
+                if stop.is_set():
+                    break
+        yield await record(sessions, run.id, 'run.cancelled' if stop.is_set() else 'run.completed', {})
+    except Exception:
+        # SDK 异常可能包含密钥、提示词或上游原始响应，不能原样写入事件。
+        yield await record(sessions, run.id, 'run.failed', {'message': '生成失败或服务繁忙，请稍后重试'})

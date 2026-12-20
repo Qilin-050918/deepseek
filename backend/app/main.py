@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy import inspect
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from starlette.exceptions import HTTPException
@@ -16,6 +17,8 @@ from app.config import load_settings
 from app.db import check_test_connection, make_engine
 from app.providers.catalog import Catalog
 from app.providers.routes import router as models_router
+from app.runs.routes import router as runs_router
+from app.runs.stream import recover
 
 
 def create_app(*, testing: bool = False) -> FastAPI:
@@ -33,6 +36,11 @@ def create_app(*, testing: bool = False) -> FastAPI:
                 async with engine.connect() as connection:
                     await check_test_connection(connection)
             app.state.sessions = async_sessionmaker(engine, expire_on_commit=False)
+            # 兼容尚未升级的开发库；启动时仅收尾上一次进程遗留的运行，不重发。
+            async with engine.connect() as conn:
+                ready = await conn.run_sync(lambda sync: inspect(sync).has_table('runs'))
+            if ready:
+                await recover(app.state.sessions)
             yield
         finally:
             await engine.dispose()
@@ -40,6 +48,8 @@ def create_app(*, testing: bool = False) -> FastAPI:
     app = FastAPI(title=settings.app_name, lifespan=lifespan, dependencies=[Depends(protect_writes)])
     app.state.settings = settings
     app.state.login_attempts = {}
+    app.state.provider = None
+    app.state.stops = {}
     key = settings.siliconflow_api_key
     app.state.catalog = Catalog.load(settings.model_catalog, configured=bool(
         not testing and key and key.get_secret_value().strip()
@@ -47,6 +57,7 @@ def create_app(*, testing: bool = False) -> FastAPI:
     app.include_router(models_router)
     app.include_router(auth_router)
     app.include_router(chat_router)
+    app.include_router(runs_router)
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException):
