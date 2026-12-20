@@ -5,6 +5,8 @@ from pydantic import BaseModel, ConfigDict
 
 
 class NewChat(BaseModel):
+    # 所有者由登录态确定，临时会话使用独立内存仓库。
+    temporary: bool = False
     model_config = ConfigDict(extra='forbid')
     mode: Literal['single'] = 'single'
 

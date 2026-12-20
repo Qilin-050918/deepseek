@@ -21,6 +21,8 @@ class ModelSpec(BaseModel):
     label: str = Field(min_length=1)
     model_id: str = Field(min_length=1)
     verified: bool = False
+    context_window: PositiveInt = 131072
+    reserved_tokens: PositiveInt = 8192
     tools: bool = False
     tools_with_thinking: bool = False
     thinking: Literal['none', 'binary', 'budget'] = 'none'

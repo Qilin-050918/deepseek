@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from app.auth.service import CurrentScope
 from app.chat import branches, service, trash
@@ -11,8 +11,16 @@ router = APIRouter(prefix='/api/conversations', tags=['私有会话'])
 
 
 @router.post('', status_code=201)
-async def create(scope: CurrentScope, db: Database, data: NewChat) -> Chat:
+async def create(scope: CurrentScope, db: Database, data: NewChat, request: Request) -> Chat:
+    if data.temporary:
+        return request.app.state.temporary.create(scope)
     return await service.create_chat(db, scope, data)
+
+
+@router.post('/{chat_id}/close')
+async def close(chat_id: UUID, scope: CurrentScope, request: Request):
+    request.app.state.temporary.close(scope, str(chat_id))
+    return {'closed': True}
 
 
 @router.get('/{chat_id}')

@@ -2,6 +2,7 @@
 from fastapi import HTTPException
 from sqlalchemy import delete, select, update
 
+from app.memory.models import Summary
 
 from app.chat.models import Conversation, Message, MessageVersion
 from app.chat.types import Chat
@@ -109,6 +110,7 @@ async def select_version(db, scope, chat_id, version_id):
         raise HTTPException(404, '版本不存在')
     chain(nodes, version_id)
     chat.head_id = continuation(nodes, version_id)
+    await db.execute(delete(Summary).where(Summary.chat_id == chat_id))
     await db.commit()
     return Chat.model_validate(chat)
 
@@ -146,6 +148,7 @@ async def remove_path(db, scope, chat_id, data):
                                Run.status.in_(['failed', 'cancelled', 'interrupted'])))
     run_ids.update(r.id for r in attempts if r.body.get('parent_id') in removed)
     # 保留唯一请求键以拒绝旧请求重放，但不保留正文、出处、事件和摘要。
+    await db.execute(delete(Summary).where(Summary.chat_id == chat_id))
     await db.execute(delete(Message).where(Message.chat_id == chat_id, Message.run_id.in_(run_ids)))
     await db.execute(delete(Candidate).where(Candidate.run_id.in_(run_ids)))
     await db.execute(delete(RunEvent).where(RunEvent.run_id.in_(run_ids)))

@@ -4,7 +4,9 @@ from contextlib import aclosing
 from time import monotonic
 from typing import TypedDict
 
+from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.config import get_stream_writer
+from app.memory.context import thread_id
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 
@@ -159,7 +161,10 @@ async def run_single(ctx: TaskContext, body: RunInput) -> AsyncIterator[Event]:
         graph.add_node(name, guarded(name, action))
         graph.add_conditional_edges(name, lambda state: state['target'])
     messages = [*ctx.history, {'role': 'user', 'content': body.text}]
-    stream = graph.compile().astream({'messages': messages}, stream_mode='custom')
+    # 检查点只服务于本候选的工具循环。跨轮历史由选中的版本链或临时仓库重建。
+    checkpoint = InMemorySaver()
+    config = {'configurable': {'thread_id': thread_id(ctx)}}
+    stream = graph.compile(checkpointer=checkpoint).astream({'messages': messages}, config, stream_mode='custom')
     seq = ctx.run.seq
     async with aclosing(stream):
         async for kind, data in stream:

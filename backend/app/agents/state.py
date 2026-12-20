@@ -25,3 +25,7 @@ class TaskContext:
     history: list[Message]
     search: Callable[[str], Awaitable[list[dict]]] | None = None
     sources: list[Source] = field(default_factory=list)
+    temporary: bool = False
+    sessions: object | None = None
+    warning: str = ''
+    version_ids: list[str] = field(default_factory=list)

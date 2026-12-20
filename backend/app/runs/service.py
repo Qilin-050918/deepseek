@@ -37,7 +37,7 @@ async def snapshot(db: AsyncSession, run: Run) -> dict:
     trace = await db.scalars(select(RunEvent).where(
         RunEvent.run_id == run.id, RunEvent.candidate_id == candidate.id,
         RunEvent.type.in_(['node.started', 'node.completed', 'node.failed', 'tool.started',
-                           'tool.completed', 'tool.failed', 'citation']),
+                           'tool.completed', 'tool.failed', 'citation', 'context.warning']),
     ).order_by(RunEvent.seq))
     return {'id': run.id, 'chat_id': run.chat_id, 'status': run.status, 'seq': run.seq,
             'trace': [Event.model_validate(event).model_dump() for event in trace],

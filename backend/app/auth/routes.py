@@ -35,7 +35,8 @@ async def me(scope: CurrentScope, db: Database):
 
 
 @router.post('/logout', status_code=204)
-async def logout(scope: CurrentScope, db: Database, response: Response):
+async def logout(scope: CurrentScope, db: Database, response: Response, request: Request):
+    request.app.state.temporary.close(scope)
     await db.execute(update(LoginSession).where(LoginSession.id == scope.session_id).values(revoked=True))
     await db.commit()
     response.delete_cookie('session')
