@@ -9,6 +9,7 @@ from app.agents.budget import Budget
 from app.agents.single import run_single
 from app.agents.state import TaskContext
 from app.auth.types import Scope
+from app.chat.catalog import title_for
 from app.chat.history import path
 from app.chat.models import Conversation, MessageVersion
 from app.memory.context import build_context, cost
@@ -37,6 +38,8 @@ async def record(sessions, run_id: str, kind: str, data: dict) -> Event:
             run.status = answer.status = data.get('status', kind.split('.')[1])
             if kind == 'run.completed':
                 chat = await db.get(Conversation, run.chat_id)
+                if not chat.title:
+                    chat.title = title_for(run.body['text'])
                 chat.head_id = answer.id
                 data = {'head_id': answer.id, 'question_id': answer.parent_id}
         run.seq += 1
