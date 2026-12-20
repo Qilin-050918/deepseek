@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     frontend_origin: str = 'http://127.0.0.1:5173'
     siliconflow_api_key: SecretStr | None = None
+    tavily_api_key: SecretStr | None = None
     model_catalog: Path = Path(__file__).resolve().parents[1] / 'models.example.toml'
 
     def require_test_url(self) -> SecretStr:

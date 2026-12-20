@@ -15,7 +15,16 @@ async def models(request: Request, scope: CurrentScope) -> dict[str, list[ModelI
 async def resolve(request: Request, scope: CurrentScope, selection: ModelSelection) -> dict[str, str]:
     """只在本机预检选择，不生成回答，不向供应商发送消息。"""
     try:
-        route = request.app.state.catalog.resolve(**selection.model_dump())
+        route = request.app.state.catalog.for_chat(**selection.model_dump())
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
-    return {'answer': route.alias, 'router': route.router_alias, 'effort': route.effort}
+    result = {'answer': route.alias, 'router': route.router_alias, 'effort': route.effort}
+    # 普通预检没有草稿。自动档启用或关闭思考时，决策分工可能变化。
+    if selection.effort == 'auto' and not selection.text and not selection.needs_tools:
+        catalog = request.app.state.catalog
+        for effort in catalog.models[selection.alias].efforts:
+            other = catalog.for_chat(selection.alias, effort)
+            if other.use_tools and other.router_alias != route.router_alias:
+                result['alternate_router'] = other.router_alias
+                break
+    return result

@@ -64,6 +64,7 @@ class ModelSelection(BaseModel):
 class ModelRoute(BaseModel):
     alias: str
     router_alias: str
+    use_tools: bool = False
     router: str
     router_params: dict[str, bool | int]
     answer: str

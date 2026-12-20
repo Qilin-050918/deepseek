@@ -361,3 +361,26 @@ async def test_t06_08_cancel_after_completion(case):
     events = frames(await client.post(url, json=body()))
     result = (await client.post('/api/runs/' + events[0]['run_id'] + '/cancel')).json()
     assert result['status'] == 'completed' and result['seq'] == events[-1]['seq']
+
+
+async def test_search_snapshot(case):
+    from test_search import NewsModel, OfflineSearch, RESULTS
+    from test_single import request_tool
+    from app.runs.models import Citation
+
+    client, url, _, app, _ = case
+    app.state.catalog = Catalog([ModelSpec(alias='local', label='离线', model_id='local/test',
+                                          verified=True, tools=True)], configured=True)
+    app.state.provider = NewsModel(request_tool('search_public', query='北京 天气'))
+    app.state.search = OfflineSearch(RESULTS)
+    data = body(text='北京天气')
+    events = frames(await client.post(url, json=data))
+    assert events[-1]['type'] == 'run.completed'
+    trace = [e for e in events if e['type'].startswith(('tool.', 'node.')) or e['type'] == 'citation']
+    replay = (await client.post(url, json=data)).json()
+    assert trace and replay['trace'] == trace
+    assert (await client.get('/api/runs/' + replay['id'])).json()['trace'] == trace
+    assert app.state.search.calls == ['北京 天气']
+    async with app.state.sessions() as db:
+        rows = await db.scalars(select(Citation.source).where(Citation.candidate_id == replay['candidate_id']))
+        assert {row['url'] for row in rows} == {r['url'] for r in RESULTS}
