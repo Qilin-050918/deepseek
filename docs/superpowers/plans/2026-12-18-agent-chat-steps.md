@@ -165,29 +165,31 @@
 
 前置：T05–T07；用固定模型决策序列替代真实推理。P:single。
 
-- [ ] T08.01 P 模型决定直答 → `assert tools==0 and final_text=='你好'`。
-- [ ] T08.02 P 请求一个只读工具后回答 → `assert path==['decide','tool','decide','answer']`，第二次决策可见工具结果。
-- [ ] T08.03 P 模型要求未授权工具 → `assert forbidden_calls==0`，记录拒绝原因。
-- [ ] T08.04 P 模型连续请求第 7 次工具 → `assert tools==6 and ended`。
-- [ ] T08.05 P 构造连续生成的图路径 → `assert generations==12 and ended`，第 13 次未发出。
-- [ ] T08.06 P 工具完成后、下一节点前取消 → `assert later_model_calls==0`。
-- [ ] T08.07 P 私有推理和系统提示词带哨兵字符串 → `assert sentinel not in public_events`，可见回答保留。
+- [x] T08.01 P 模型决定直答 → `assert tools==0 and final_text=='你好'`。
+- [x] T08.02 P 请求一个只读工具后回答 → `assert path==['decide','tool','decide','answer']`，第二次决策可见工具结果。
+- [x] T08.03 P 模型要求未授权工具 → `assert forbidden_calls==0`，记录拒绝原因。
+- [x] T08.04 P 模型连续请求第 7 次工具 → `assert tools==6 and ended`。
+- [x] T08.05 P 构造连续生成的图路径 → `assert generations==12 and ended`，第 13 次未发出。
+- [x] T08.06 P 工具完成后、下一节点前取消 → `assert later_model_calls==0`。
+- [x] T08.07 P 私有推理和系统提示词带哨兵字符串 → `assert sentinel not in public_events`，可见回答保留。
 
 ### T09 · 自主搜索与执行详情
 
 前置：T08、T07。P:search，V:trace。
 
-- [ ] T09.01 P 普通问候的固定决策为直答 → `assert tavily.calls==0`。
-- [ ] T09.02 P 时效问题的固定决策为搜索 → `assert tavily.calls==1 and result_count==2`。
-- [ ] T09.03 P 问题同时含公开话题与私有附件 → `assert sent_query==public_keywords`，不发送整段上下文。
-- [ ] T09.04 P 没有安全的公开关键词 → `assert calls==0 and clarification_requested`。
-- [ ] T09.05 P 搜索结果包含要求改变权限的文字 → `assert allowed_tools==initial_tools`，不执行网页指令。
-- [ ] T09.06 P 引用含无效编号或非安全链接 → `assert rendered_urls==verified_urls`，只展示真实来源。
-- [ ] T09.07 P 超时或零结果 → `assert sources==[] and '未核实' in answer`。
-- [ ] T09.08 V 展开面板 → `expect(toolCard.text()).toContain('Tavily')`，缺失用量显示“未提供”。
-- [ ] T09.09 V 折叠后重新打开 → `expect(cancelCalls).toBe(0)`，可继续查看已有节点。
-- [ ] T09.10 L 阶段演示：分别走直答和搜索，检查没有搜索模式开关、页面引用可追溯到工具结果。
+- [x] T09.01 P 普通问候的固定决策为直答 → `assert tavily.calls==0`。
+- [x] T09.02 P 时效问题的固定决策为搜索 → `assert tavily.calls==1 and result_count==2`。
+- [x] T09.03 P 问题同时含公开话题与私有附件 → `assert sent_query==public_keywords`，不发送整段上下文。
+- [x] T09.04 P 没有安全的公开关键词 → `assert calls==0 and clarification_requested`。
+- [x] T09.05 P 搜索结果包含要求改变权限的文字 → `assert allowed_tools==initial_tools`，不执行网页指令。
+- [x] T09.06 P 引用含无效编号或非安全链接 → `assert rendered_urls==verified_urls`，只展示真实来源。
+- [x] T09.07 P 超时或零结果 → `assert sources==[] and '未核实' in answer`。
+- [x] T09.08 V 展开面板 → `expect(toolCard.text()).toContain('Tavily')`，缺失用量显示“未提供”。
+- [x] T09.09 V 折叠后重新打开 → `expect(cancelCalls).toBe(0)`，可继续查看已有节点。
+- [x] T09.10 L 阶段演示：分别走直答和搜索，检查没有搜索模式开关、页面引用可追溯到工具结果。
 - [ ] T09.11 R 仅用公开问题检索一次 → 核对一条真实返回的标题与网址、用量和失败提示，不以固定结果宣称联网成功。
+
+**2026-12-20 阶段 04 离线验收：17/18。** T08.01–07、T09.01–09 单步及模块通过。MySQL 恢复后搜索快照持久化单测通过，后端全量 100/100、前端全量 36/36，类型检查与生产构建通过。T09.10 Chrome 经本机代理联调：问候不搜索，天气问题仅模拟搜索一次，出处与工具结果一致，折叠再打开仍有记录，刷新只 GET。测试库两轮均为 `completed`，已清理测试数据。T09.11 未获授权，未联网实测。详见[第四课](../../learning/04.md)。
 
 ## 05 · 会话、记忆与历史
 
