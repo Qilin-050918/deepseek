@@ -13,7 +13,7 @@ function fromSnapshot(data: Snapshot): Turn {
   return {
     id: data.id, input: data.input, status: data.status, effort: data.effort,
     answers: { [data.candidate_id]: data.answer }, error: data.error ?? undefined,
-    tokens: data.usage?.total_tokens,
+    tokens: data.usage?.total_tokens, trace: data.trace ?? [],
   }
 }
 
@@ -154,6 +154,10 @@ export function useRuns(userId: string) {
         if (event.type === 'run.started') turn.effort = event.data.effort
         if (event.type === 'answer.delta') appendDelta(turn.answers, event)
         if (event.type === 'usage') turn.tokens = event.data.total_tokens
+        if (event.type === 'citation' || event.type.startsWith('node.') || event.type.startsWith('tool.')) {
+          turn.trace ??= []
+          turn.trace.push(event)
+        }
         if (event.type === 'run.completed') {
           headId.value = event.data.head_id ?? null
           turn.status = 'completed'

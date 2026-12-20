@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import Composer from './Composer.vue'
 import Transcript from './Transcript.vue'
+import TracePanel from '../runs/TracePanel.vue'
 import { useRuns } from '../runs/store'
 import { useRouter } from 'vue-router'
 import { errorMessage, getHealth, previewModel, type ModelPreview, type ModelSelection } from '../api'
@@ -215,12 +216,14 @@ async function logout() {
                   :disabled="checkingModel" @click="noticeOpen = !noticeOpen">调用说明</button>
           <span v-if="preview" role="status">
             回答：{{ preview.answer }}
-            <template v-if="preview.router !== preview.answer"> · 工具决策：{{ preview.router }}</template>
+            <template v-if="preview.alternate_router"> · 自动档工具决策：{{ preview.router }} 或 {{ preview.alternate_router }}</template>
+            <template v-else-if="preview.router !== preview.answer"> · 工具决策：{{ preview.router }}</template>
           </span>
         </div>
         <div v-if="noticeOpen" id="model-notice">
           <strong>外部模型调用说明</strong>
           <p>实际发送消息时，后端会将问题和必要的对话上下文发给硅基流动，可能按模型和用量产生费用。请勿输入密码、密钥或其他敏感信息。</p>
+          <p>助手可能多次调用模型，并自主使用 Tavily 搜索。搜索仅发送筛选后的公开关键词，不发送历史和附件，可能另行计费。</p>
           <p>本次只在本地预检模型和思考档位，不发送草稿，不产生模型费用。切换选项后需要重新确认。</p>
           <span v-if="previewError" role="alert">{{ previewError }}</span>
           <div>
@@ -232,15 +235,7 @@ async function logout() {
         </div>
       </section>
     </main>
-    <aside v-if="traceOpen" id="trace" aria-label="执行过程">
-      <h2>执行过程</h2>
-      <p v-if="!runs.current" class="empty">暂无执行记录</p>
-      <div v-else class="empty">
-        <p>回答模型：{{ runs.current.input.models[0] }}</p>
-        <p>实际思考档位：{{ runs.current.effort ?? '未提供' }}</p>
-        <p>总用量：{{ runs.current.tokens ?? '未提供' }}</p>
-      </div>
-    </aside>
+    <TracePanel v-if="traceOpen" :turn="runs.current" />
   </div>
 </template>
 

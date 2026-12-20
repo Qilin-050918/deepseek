@@ -2,6 +2,8 @@
 import { ref, watch } from 'vue'
 import type { Turn } from '../runs/types'
 
+import Citations from '../runs/Citations.vue'
+
 const props = defineProps<{ turns: Turn[]; canRetry: boolean }>()
 const emit = defineEmits<{ retry: [] }>()
 const log = ref<HTMLElement>()
@@ -17,6 +19,7 @@ watch(() => props.turns.at(-1), () => {
       <div class="question">{{ turn.input.text }}</div>
       <strong>知舟</strong>
       <div v-for="(text, id) in turn.answers" :key="id" class="answer">{{ text }}</div>
+      <Citations :events="turn.trace" />
       <div class="status" v-if="turn.status !== 'completed'">
         <span>{{ turn.error || labels[turn.status] }}</span>
         <button v-if="i === turns.length - 1 && turn.status !== 'running'" :disabled="!canRetry"

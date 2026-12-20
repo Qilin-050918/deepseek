@@ -70,6 +70,20 @@ test('t05_08 查看说明或取消不会发送草稿，也不会触发预检或�
   expect(wrapper.get('textarea').element.value).toBe('仅保留在本地的草稿')
 })
 
+test('自动档在发送前说明可能启用的备用决策模型', async () => {
+  const { wrapper } = await openChat()
+  api.defaults.adapter = async config => ({
+    config, headers: {}, status: 200, statusText: 'OK',
+    data: api.getUri(config) === '/api/auth/csrf' ? { csrf_token: 'csrf' }
+      : { answer: 'binary', router: 'binary', alternate_router: '备用路由', effort: 'off' },
+  })
+  await wrapper.get('[aria-label="选择模型"]').setValue('binary')
+  await wrapper.get('[aria-controls="model-notice"]').trigger('click')
+  await wrapper.get('[aria-label="确认并预检"]').trigger('click')
+  await flushPromises()
+  expect(wrapper.get('.model-note').text()).toContain('备用路由')
+})
+
 test('t05_08 确认后只给本地接口发送选项，展示分工，换模型后重新确认', async () => {
   const { wrapper } = await openChat()
   const requests: { path: string; body?: string }[] = []
