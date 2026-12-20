@@ -1,10 +1,10 @@
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
 
 class NewChat(BaseModel):
-    # 目前只支持普通单智能体会话，所有者由登录态确定。
     model_config = ConfigDict(extra='forbid')
     mode: Literal['single'] = 'single'
 
@@ -16,3 +16,18 @@ class Chat(BaseModel):
     temporary: bool = False
     head_id: str | None
     kb_id: str | None
+
+
+class Fork(BaseModel):
+    at_id: UUID
+    edit: bool = False
+    mode: Literal['single'] = 'single'
+
+
+class Selection(BaseModel):
+    version_id: UUID
+
+
+class Removal(BaseModel):
+    at_id: UUID
+    expected: list[UUID] | None = None

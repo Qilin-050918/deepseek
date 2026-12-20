@@ -8,6 +8,7 @@ class RunInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
     request_id: UUID
     parent_id: UUID | None = None
+    regenerate_id: UUID | None = None
     text: str = Field(min_length=1, max_length=32000)
     models: list[str] = Field(min_length=1, max_length=1)
     effort: str = 'auto'

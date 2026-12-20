@@ -15,7 +15,7 @@ async def path(db: AsyncSession, scope: Scope, chat_id: str, head_id: str | None
         row = (await db.execute(select(MessageVersion, Message.role)
             .join(Message, Message.id == MessageVersion.message_id)
             .join(Conversation, Conversation.id == Message.chat_id)
-            .where(Conversation.id == chat_id, Conversation.user_id == scope.user_id,
+            .where(Conversation.id == chat_id, Conversation.user_id == scope.user_id, Conversation.deleted_at.is_(None),
                    MessageVersion.id == head_id, MessageVersion.status == 'completed'))).one_or_none()
         if not row or head_id in seen:
             raise HTTPException(409, '会话版本不可用，请刷新')

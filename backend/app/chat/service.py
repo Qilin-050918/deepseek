@@ -16,7 +16,7 @@ async def create_chat(db: AsyncSession, scope: Scope, data: NewChat) -> Chat:
 
 async def owned_chat(db: AsyncSession, scope: Scope, chat_id: str) -> Chat:
     row = await db.scalar(select(Conversation).where(
-        Conversation.id == chat_id, Conversation.user_id == scope.user_id,
+        Conversation.id == chat_id, Conversation.user_id == scope.user_id, Conversation.deleted_at.is_(None),
     ))
     if not row:
         raise HTTPException(404, '会话不存在')
