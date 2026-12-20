@@ -18,10 +18,12 @@ dependencies = [
     "sqlalchemy[asyncio]>=2.0.40,<2.1",
     "uvicorn",
     "chromadb>=1.1,<2",
+    "fpdf2>=2.8,<3",
 ]
 
 [dependency-groups]
 dev = [
+    "pypdf>=5",
     "pytest",
     "pytest-asyncio",
 ]

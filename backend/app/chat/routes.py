@@ -1,9 +1,11 @@
+from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request, Response
 
 from app.auth.service import CurrentScope
-from app.chat import branches, service, trash
+from app.chat import branches, catalog, service, trash
+from app.chat.export import export_path
 from app.chat.types import Chat, Fork, NewChat, Removal, Selection
 from app.db import Database
 
@@ -15,6 +17,37 @@ async def create(scope: CurrentScope, db: Database, data: NewChat, request: Requ
     if data.temporary:
         return request.app.state.temporary.create(scope)
     return await service.create_chat(db, scope, data)
+
+
+@router.get('')
+async def list_chats(scope: CurrentScope, db: Database, q: str = Query('', max_length=100),
+                     folder: str = Query('', max_length=80), cursor: str = Query('', max_length=36),
+                     limit: int = Query(30, ge=1, le=100),
+                     view: Literal['normal', 'archive', 'favorites', 'trash'] = 'normal'):
+    return await catalog.list_chats(db, scope, q.strip(), cursor, limit, view, folder.strip())
+
+
+@router.post('/batch-trash')
+async def batch_remove(data: catalog.Batch, scope: CurrentScope, db: Database):
+    return await catalog.discard(db, scope, data.ids)
+
+
+@router.post('/empty')
+async def clear_trash(data: catalog.Empty, scope: CurrentScope, db: Database):
+    return await catalog.empty(db, scope)
+
+
+@router.post('/{chat_id}/update')
+async def update_chat(chat_id: UUID, data: catalog.Changes, scope: CurrentScope, db: Database, request: Request):
+    return await catalog.update_chat(db, scope, str(chat_id), data, request.app.state.catalog)
+
+
+@router.get('/{chat_id}/export/{kind}')
+async def export(chat_id: UUID, kind: Literal['md', 'json', 'pdf'], scope: CurrentScope, db: Database, request: Request):
+    formats = {'md': 'text/markdown', 'json': 'application/json', 'pdf': 'application/pdf'}
+    content = await export_path(db, scope, str(chat_id), kind, request.app.state.settings.pdf_font)
+    return Response(content, media_type=formats[kind], headers={'Cache-Control': 'no-store',
+                    'Content-Disposition': f'attachment; filename="chat-{chat_id}.{kind}"'})
 
 
 @router.post('/{chat_id}/close')
