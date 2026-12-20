@@ -7,8 +7,10 @@ import { useRuns } from '../runs/store'
 import { useRouter } from 'vue-router'
 import { errorMessage, getHealth, post, previewModel, type ModelPreview, type ModelSelection } from '../api'
 import ModelPicker from './ModelPicker.vue'
+import Memories from '../library/Memories.vue'
 import { useSession } from '../auth/session'
 
+const memoriesOpen = ref(false)
 const session = useSession()
 const router = useRouter()
 const pending = ref(false)
@@ -177,6 +179,7 @@ async function logout() {
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" /></svg>
         新建对话
       </button>
+      <button v-if="!runs.temporary" aria-label="长期记忆" @click="memoriesOpen = true">长期记忆</button>
       <h2>历史会话</h2>
       <p v-if="!session.chats.length" class="empty">暂无历史会话</p>
       <ul v-else class="chats">
@@ -249,6 +252,7 @@ async function logout() {
         <div v-if="noticeOpen" id="model-notice">
           <strong>外部模型调用说明</strong>
           <p>实际发送消息时，后端会将问题和必要的对话上下文发给硅基流动，可能按模型和用量产生费用。请勿输入密码、密钥或其他敏感信息。</p>
+          <p>普通对话可按需读取你主动保存的记忆，相关内容会随上下文发给模型。记忆索引在本机计算，临时对话不读写长期记忆。</p>
           <p>助手可能多次调用模型，并自主使用 Tavily 搜索。搜索仅发送筛选后的公开关键词，不发送历史和附件，可能另行计费。</p>
           <p>本次只在本地预检模型和思考档位，不发送草稿，不产生模型费用。切换选项后需要重新确认。</p>
           <span v-if="previewError" role="alert">{{ previewError }}</span>
@@ -261,6 +265,7 @@ async function logout() {
         </div>
       </section>
     </main>
+    <Memories v-if="memoriesOpen && session.user && !runs.temporary" :user-id="session.user.id" @close="memoriesOpen = false" />
     <TracePanel v-if="traceOpen" :turn="runs.current" />
   </div>
 </template>

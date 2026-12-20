@@ -4,7 +4,7 @@ import Citations from './Citations.vue'
 import type { RunEvent, Turn } from './types'
 
 const props = defineProps<{ turn?: Turn }>()
-const labels: Record<string, string> = { decide: '模型决策', answer: '生成回答', tool: '执行工具', search_public: 'Tavily 搜索' }
+const labels: Record<string, string> = { decide: '模型决策', answer: '生成回答', tool: '执行工具', search_public: 'Tavily 搜索', recall_memory: '检索长期记忆' }
 
 // 每次循环独立显示；同一次调用开始和结束合成一张卡，保留开始事件中的模型。
 const steps = computed(() => {
