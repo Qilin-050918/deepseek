@@ -4,8 +4,11 @@ import asyncio
 from time import monotonic
 from contextlib import asynccontextmanager
 
+from pathlib import Path
 
 from app.memory.ephemeral import TemporaryStore
+from app.memory.routes import router as memory_router
+from app.memory.vectors import Vectors
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -93,6 +96,8 @@ def create_app(*, testing: bool = False) -> FastAPI:
     app.state.catalog = Catalog.load(settings.model_catalog, configured=bool(
         not testing and key and key.get_secret_value().strip()
     ))
+    app.state.vectors = Vectors(None if testing else Path(__file__).resolve().parents[1] / 'chroma')
+    app.include_router(memory_router)
     app.include_router(models_router)
     app.include_router(auth_router)
     app.include_router(chat_router)

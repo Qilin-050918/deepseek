@@ -19,4 +19,12 @@ def allowed(ctx: TaskContext) -> list[BaseTool]:
         return json.dumps([{'id': i, 'title': source.title, 'content': source.content}
                            for i, source in enumerate(results, start)], ensure_ascii=False)
 
-    return [search]
+    if ctx.temporary or ctx.recall is None:
+        return [search]
+
+    @tool('recall_memory')
+    async def memory(query: str) -> str:
+        """用户询问已保存的偏好时，按关键词只读检索其本人的长期记忆。不可用于写入。"""
+        return json.dumps(await ctx.recall(query[:1000]), ensure_ascii=False)
+
+    return [search, memory]

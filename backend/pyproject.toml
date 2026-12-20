@@ -17,6 +17,7 @@ dependencies = [
     "pyjwt>=2.10,<3",
     "sqlalchemy[asyncio]>=2.0.40,<2.1",
     "uvicorn",
+    "chromadb>=1.1,<2",
 ]
 
 [dependency-groups]

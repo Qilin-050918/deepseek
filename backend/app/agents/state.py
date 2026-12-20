@@ -29,3 +29,4 @@ class TaskContext:
     sessions: object | None = None
     warning: str = ''
     version_ids: list[str] = field(default_factory=list)
+    recall: Callable[[str], Awaitable[list[str]]] | None = None
