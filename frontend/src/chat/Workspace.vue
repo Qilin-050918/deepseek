@@ -5,12 +5,19 @@ import Transcript from './Transcript.vue'
 import TracePanel from '../runs/TracePanel.vue'
 import { useRuns } from '../runs/store'
 import { useRouter } from 'vue-router'
-import { errorMessage, getHealth, post, previewModel, type ModelPreview, type ModelSelection } from '../api'
+import { api, errorMessage, getHealth, post, previewModel, type ModelInfo, type ModelPreview, type ModelSelection } from '../api'
 import ModelPicker from './ModelPicker.vue'
 import Memories from '../library/Memories.vue'
 import { useSession } from '../auth/session'
+import Sidebar from './Sidebar.vue'
+import { restoreLast, type History } from './catalog'
+import type { Turn } from '../runs/types'
 
 const memoriesOpen = ref(false)
+const sidebar = ref<InstanceType<typeof Sidebar>>()
+const models = ref<ModelInfo[]>([])
+const bound = ref('')
+
 const session = useSession()
 const router = useRouter()
 const pending = ref(false)
@@ -75,14 +82,108 @@ const runs = useRuns(session.user!.id)
 const started = computed(() => runs.turns.length > 0)
 const ready = computed(() => !!preview.value && !pending.value && !runs.busy && !noticeOpen.value && !checkingModel.value)
 
+const owner = session.user!.id
+const lastKey = `last-chat:${owner}`
+
+async function load(id: string): Promise<History> {
+  const { data } = await api.get<History>(`/conversations/${encodeURIComponent(id)}/history`, {
+    headers: { 'X-Workspace-User': owner },
+  })
+  if (data.id !== id || !Array.isArray(data.turns)) throw new Error('会话记录无效')
+  return data
+}
+
+function display(data: History) {
+  runs.loadHistory(data.id, data.turns, data.head_id)
+  bound.value = data.model_alias ?? ''
+  localStorage.setItem(lastKey, data.id)
+  draft.value = ''
+  error.value = ''
+}
+
 onMounted(async () => {
-  await runs.restore()
-  if (runs.chatId && !session.chats.some(chat => chat.id === runs.chatId)) {
-    session.chats.unshift({ id: runs.chatId })
+  pending.value = true
+  try {
+    await runs.restore()
+    if (!runs.error && !runs.busy) {
+      const last = runs.chatId || localStorage.getItem(lastKey)
+      const data = await restoreLast(last, load)
+      if (data) {
+        const incomplete = runs.turns.filter(t => t.status !== 'completed')
+        display(data)
+        // 服务端父链决定已完成版本；只为仍在当前路径上的未完成尝试补回状态。
+        const positions = new Map(data.turns.map((row, i) => [row.head_id, i + 1]))
+        positions.set(null, 0)
+        for (const turn of incomplete.reverse()) {
+          const position = positions.get(turn.input.parent_id)
+          if (position !== undefined) runs.turns.splice(position, 0, turn)
+        }
+      } else {
+        localStorage.removeItem(lastKey)
+        runs.selectChat('')
+      }
+    }
+  } catch (cause) {
+    error.value = errorMessage(cause)
+  } finally {
+    pending.value = false
   }
 })
 
-async function send(retry = false) {
+async function navigate(action: () => Promise<void>) {
+  if (pending.value || runs.busy || runs.temporary) return
+  pending.value = true
+  error.value = ''
+  try {
+    await action()
+  } catch (cause) {
+    error.value = errorMessage(cause)
+  } finally {
+    pending.value = false
+  }
+}
+function openChat(id: string) {
+  return navigate(async () => display(await load(id)))
+}
+function fork(turn: Turn, edit: boolean) {
+  return navigate(async () => {
+    const result = await post<{ id: string }>(`/conversations/${runs.chatId}/fork`, {
+      at_id: edit ? turn.question_id : turn.head_id, edit,
+    }, owner)
+    display(await load(result.id))
+    if (edit) draft.value = turn.input.text
+    await sidebar.value?.reload()
+    input.value?.focus()
+  })
+}
+function selectVersion(id: string) {
+  return navigate(async () => {
+    await post(`/conversations/${runs.chatId}/select`, { version_id: id }, owner)
+    display(await load(runs.chatId))
+  })
+}
+function removePath(id: string) {
+  return navigate(async () => {
+    const path = `/conversations/${runs.chatId}/remove-path`
+    const { affected_ids } = await post<{ affected_ids: string[] }>(path, { at_id: id }, owner)
+    if (!window.confirm(`将永久删除选中路径中的 ${affected_ids.length} 条消息，包括受影响的后续内容。确定删除？`)) return
+    await post(path, { at_id: id, expected: affected_ids }, owner)
+    display(await load(runs.chatId))
+  })
+}
+function removed(ids: string[]) {
+  if (ids.includes(runs.chatId)) {
+    runs.selectChat('')
+    localStorage.removeItem(lastKey)
+    draft.value = bound.value = ''
+  }
+  session.chats = session.chats.filter(chat => !ids.includes(chat.id))
+}
+function bind(id: string, alias: string) {
+  if (id === runs.chatId) bound.value = alias
+}
+
+async function send(retry = false, regenerate = false) {
   const text = retry ? runs.current?.input.text : draft.value
   const chosen = selection.value
   if (!ready.value || !text?.trim() || !chosen) return
@@ -96,10 +197,17 @@ async function send(retry = false) {
     // 创建会话期间切换了选项时，必须重新确认。
     if (chosen !== selection.value || !preview.value) return
     if (!retry && draft.value === text) draft.value = ''
+    const regenerateId = regenerate ? runs.headId : retry ? runs.current?.input.regenerate_id : undefined
     await runs.send(runs.chatId, {
       request_id: crypto.randomUUID(), text, parent_id: runs.headId,
+      regenerate_id: regenerateId ?? undefined,
       models: [chosen.alias], effort: chosen.effort, confirmed: true,
     })
+    if (!runs.temporary && runs.current?.id) {
+      localStorage.setItem(lastKey, runs.chatId)
+      if (regenerateId && runs.current.status === 'completed') display(await load(runs.chatId))
+      await sidebar.value?.reload()
+    }
   } catch (cause) {
     error.value = errorMessage(cause)
   } finally {
@@ -136,8 +244,11 @@ async function newChat() {
   try {
     await session.createChat()
     runs.selectChat(session.chats[0].id)
+    localStorage.setItem(lastKey, runs.chatId)
+    bound.value = ''
     draft.value = ''
     input.value?.focus()
+    await sidebar.value?.reload()
   } catch (cause) {
     error.value = errorMessage(cause)
   } finally {
@@ -180,11 +291,8 @@ async function logout() {
         新建对话
       </button>
       <button v-if="!runs.temporary" aria-label="长期记忆" @click="memoriesOpen = true">长期记忆</button>
-      <h2>历史会话</h2>
-      <p v-if="!session.chats.length" class="empty">暂无历史会话</p>
-      <ul v-else class="chats">
-        <li v-for="chat in session.chats" :key="chat.id">新对话 · {{ chat.id.slice(0, 8) }}</li>
-      </ul>
+      <Sidebar v-if="!runs.temporary" ref="sidebar" :user-id="owner" :active="runs.chatId" :models="models"
+               :disabled="pending || runs.busy" @open="openChat" @removed="removed" @bind="bind" />
     </aside>
     <main>
       <header>
@@ -222,7 +330,9 @@ async function logout() {
         {{ error || runs.error }}
         <button v-if="runs.error" aria-label="重新查询" @click="runs.restore()">重新查询</button>
       </div>
-      <Transcript v-if="started" :turns="runs.turns" :can-retry="ready" @retry="send(true)" />
+      <Transcript v-if="started" :turns="runs.turns" :can-retry="ready" :busy="pending || runs.busy"
+                  :temporary="runs.temporary" @retry="send(true)" @regenerate="send(true, true)"
+                  @fork="fork" @select="selectVersion" @remove="removePath" />
       <section :class="started ? 'bottom' : 'welcome'" :data-position="started ? 'bottom' : 'center'" aria-label="消息输入区">
         <template v-if="!started">
         <svg class="illustration" viewBox="0 0 200 84" aria-hidden="true">
@@ -237,7 +347,7 @@ async function logout() {
         <Composer ref="input" v-model="draft" :ready="ready && !!draft.trim()"
                   :running="runs.current?.status === 'running'" :can-stop="!!runs.current?.id"
                   :stopping="runs.stopping" @send="send()" @stop="runs.stop()">
-          <ModelPicker @change="selectModel" />
+          <ModelPicker :bound="bound" @loaded="models = $event" @change="selectModel" />
         </Composer>
         <div class="model-note">
           <span id="draft-note">{{ preview ? 'Ctrl + Enter 发送' : selection ? '发送前请先确认调用说明' : '当前仅可编辑草稿，暂不发送消息' }}</span>

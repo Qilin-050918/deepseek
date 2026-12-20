@@ -13,6 +13,7 @@ function fromSnapshot(data: Snapshot): Turn {
   return {
     id: data.id, input: data.input, status: data.status, effort: data.effort,
     answers: { [data.candidate_id]: data.answer }, error: data.error ?? undefined,
+    head_id: data.head_id, question_id: data.question_id, versions: data.versions,
     tokens: data.usage?.total_tokens, trace: data.trace ?? [],
   }
 }
@@ -105,8 +106,13 @@ export function useRuns(userId: string) {
       chatId.value = mark.chat
       turns.value.push(...prior)
       apply(data, target)
-    } catch {
+    } catch (cause) {
       if (generation !== version) return
+      if ((cause as { response?: { status?: number } }).response?.status === 404 &&
+          !JSON.parse(saved).pending) {
+        selectChat('')
+        return
+      }
       // 查询失败不等于生成已中断，不能把未知结果当成允许再次计费的失败。
       error.value = '暂时无法确认生成状态，请重新查询或新建对话'
       if (attempt < 3) timer = setTimeout(() => restore(attempt + 1), 1000 * 2 ** attempt)
@@ -165,6 +171,8 @@ export function useRuns(userId: string) {
         }
         if (event.type === 'run.completed') {
           headId.value = event.data.head_id ?? null
+          turn.head_id = headId.value
+          turn.question_id = event.data.question_id
           turn.status = 'completed'
         } else if (event.type === 'run.cancelled') turn.status = 'cancelled'
         else if (event.type === 'run.failed') {
@@ -209,5 +217,13 @@ export function useRuns(userId: string) {
     }
   }
 
-  return reactive({ temporary, chatId, headId, turns, current, busy, stopping, error, send, stop, restore, selectChat })
+  function loadHistory(id: string, rows: Snapshot[], head: string | null) {
+    if (rows.some(row => row.chat_id !== id)) throw new Error('历史记录不一致')
+    selectChat(id)
+    turns.value = rows.map(fromSnapshot)
+    headId.value = head
+    // 已完成的历史可从所选版本链整体恢复，不保留可能过时的运行编号。
+  }
+
+  return reactive({ temporary, chatId, headId, turns, current, busy, stopping, error, send, stop, restore, selectChat, loadHistory })
 }

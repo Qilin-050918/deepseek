@@ -16,10 +16,15 @@ const respondOk: AxiosAdapter = async config => ({
 })
 const request = vi.fn<AxiosAdapter>()
 beforeEach(() => {
+  localStorage.clear()
+  sessionStorage.clear()
   request.mockReset().mockImplementation(respondOk)
-  api.defaults.adapter = config => api.getUri(config) === '/api/models'
-    ? Promise.resolve({ config, data: { models: [] }, status: 200, statusText: 'OK', headers: {} })
-    : request(config)
+  api.defaults.adapter = async config => {
+    const ok = { config, status: 200, statusText: 'OK', headers: {} }
+    if (config.url === '/models') return { ...ok, data: { models: [] } }
+    if (config.url === '/conversations' && config.method === 'get') return { ...ok, data: { items: [] } }
+    return request(config)
+  }
 })
 
 test('t02_02 健康接口返回 ok 时显示服务已连接', async () => {
