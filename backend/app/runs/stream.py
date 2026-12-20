@@ -5,12 +5,15 @@ from contextlib import aclosing
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
+from app.agents.budget import Budget
+from app.agents.single import run_single
+from app.agents.state import TaskContext
 from app.auth.types import Scope
 from app.chat.history import path
 from app.chat.models import Conversation, MessageVersion
 from app.providers.siliconflow import SiliconFlow
-from app.runs.models import Candidate, Run, RunEvent
-from app.runs.types import Event
+from app.runs.models import Candidate, Citation, Run, RunEvent
+from app.runs.types import Event, RunInput
 
 
 async def record(sessions, run_id: str, kind: str, data: dict) -> Event:
@@ -25,6 +28,8 @@ async def record(sessions, run_id: str, kind: str, data: dict) -> Event:
             kind, data = 'run.failed', {'message': '模型没有返回有效正文，请重试'}
         if kind == 'answer.delta':
             answer.text += data['text']
+        elif kind == 'citation':
+            db.add(Citation(candidate_id=candidate.id, source=data))
         elif kind in ('run.completed', 'run.cancelled', 'run.failed'):
             run.status = answer.status = data.get('status', kind.split('.')[1])
             if kind == 'run.completed':
@@ -103,29 +108,25 @@ async def events(state, scope: Scope, run: Run, stop: asyncio.Event):
     sessions = state.sessions
     body = run.body
     try:
-        route = state.catalog.resolve(body['models'][0], body['effort'], False, text=body['text'])
+        route = state.catalog.for_chat(body['models'][0], body['effort'], text=body['text'])
         started = await record(sessions, run.id, 'run.started', {'chat_id': run.chat_id, 'effort': route.effort})
         yield started
         if started.type != 'run.started':
             return
         async with sessions() as db:
             messages = await path(db, scope, run.chat_id, body['parent_id'])
-        messages.append({'role': 'user', 'content': body['text']})
+            chat = await db.get(Conversation, run.chat_id)
+            candidate_id = await db.scalar(select(Candidate.id).where(Candidate.run_id == run.id))
         provider = state.provider or SiliconFlow(state.settings.siliconflow_api_key, state.catalog)
-        source = provider.generate(route, messages, confirmed=body['confirmed'])
+        ctx = TaskContext(scope, chat, run, candidate_id, Budget(), stop, provider, route, messages, state.search)
+        source = run_single(ctx, RunInput.model_validate(body))
         async with aclosing(chunks(source, stop)) as parts:
             async for part in parts:
-                for kind, data in [('answer.delta', {'text': part.text} if part.text else None),
-                                   ('usage', part.usage)]:
-                    if data:
-                        event = await record(sessions, run.id, kind, data)
-                        # 取消已经抢先提交时，先关闭上游。即使关闭报错，也仅在收尾时发一次终态。
-                        if event.type != kind:
-                            stop.set()
-                            break
-                        yield event
-                if stop.is_set():
+                event = await record(sessions, run.id, part.type, part.data)
+                if event.type != part.type:
+                    stop.set()
                     break
+                yield event
         yield await record(sessions, run.id, 'run.cancelled' if stop.is_set() else 'run.completed', {})
     except Exception:
         # SDK 异常可能包含密钥、提示词或上游原始响应，不能原样写入事件。

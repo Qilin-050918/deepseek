@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from starlette.exceptions import HTTPException
 
+from app.agents.search import Tavily
 from app.auth.routes import router as auth_router
 from app.auth.service import protect_writes
 from app.chat.routes import router as chat_router
@@ -49,6 +50,8 @@ def create_app(*, testing: bool = False) -> FastAPI:
     app.state.settings = settings
     app.state.login_attempts = {}
     app.state.provider = None
+    search_key = settings.tavily_api_key
+    app.state.search = Tavily(search_key) if not testing and search_key and search_key.get_secret_value().strip() else None
     app.state.stops = {}
     key = settings.siliconflow_api_key
     app.state.catalog = Catalog.load(settings.model_catalog, configured=bool(

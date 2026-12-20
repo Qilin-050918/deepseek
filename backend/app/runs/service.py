@@ -6,7 +6,7 @@ from app.auth.types import Scope
 from app.chat.models import Conversation, Message, MessageVersion
 from app.providers.catalog import Catalog
 from app.runs.models import Candidate, Run, RunEvent, new_id
-from app.runs.types import RunInput
+from app.runs.types import Event, RunInput
 
 
 async def owned_run(db: AsyncSession, scope: Scope, run_id: str) -> Run:
@@ -34,7 +34,13 @@ async def snapshot(db: AsyncSession, run: Run) -> dict:
     last = await db.get(RunEvent, (run.id, run.seq)) if run.seq else None
     usage = await db.scalar(select(RunEvent.data).where(RunEvent.run_id == run.id,
                             RunEvent.type == 'usage').order_by(RunEvent.seq.desc()).limit(1))
+    trace = await db.scalars(select(RunEvent).where(
+        RunEvent.run_id == run.id, RunEvent.candidate_id == candidate.id,
+        RunEvent.type.in_(['node.started', 'node.completed', 'node.failed', 'tool.started',
+                           'tool.completed', 'tool.failed', 'citation']),
+    ).order_by(RunEvent.seq))
     return {'id': run.id, 'chat_id': run.chat_id, 'status': run.status, 'seq': run.seq,
+            'trace': [Event.model_validate(event).model_dump() for event in trace],
             'effort': candidate.effort, 'usage': usage,
             'input': run.body, 'answer': answer.text, 'candidate_id': candidate.id,
             'head_id': answer.id if run.status == 'completed' else run.body['parent_id'],
@@ -61,7 +67,7 @@ async def begin(db: AsyncSession, scope: Scope, chat_id: str, body: RunInput,
     if active:
         raise HTTPException(409, '当前会话已有回答正在生成')
     try:
-        route = catalog.resolve(body.models[0], body.effort, False, text=body.text)
+        route = catalog.for_chat(body.models[0], body.effort, text=body.text)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
     if payload['parent_id'] != chat.head_id:
