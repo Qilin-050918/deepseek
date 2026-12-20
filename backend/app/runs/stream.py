@@ -35,7 +35,7 @@ async def record(sessions, run_id: str, kind: str, data: dict) -> Event:
             if kind == 'run.completed':
                 chat = await db.get(Conversation, run.chat_id)
                 chat.head_id = answer.id
-                data = {'head_id': answer.id}
+                data = {'head_id': answer.id, 'question_id': answer.parent_id}
         run.seq += 1
         event = RunEvent(run_id=run.id, seq=run.seq, type=kind, data=data,
                          candidate_id=None if kind.startswith('run.') else candidate.id)
@@ -115,6 +115,8 @@ async def events(state, scope: Scope, run: Run, stop: asyncio.Event):
             return
         async with sessions() as db:
             messages = await path(db, scope, run.chat_id, body['parent_id'])
+            if body.get('regenerate_id'):
+                messages = messages[:-2]
             chat = await db.get(Conversation, run.chat_id)
             candidate_id = await db.scalar(select(Candidate.id).where(Candidate.run_id == run.id))
         provider = state.provider or SiliconFlow(state.settings.siliconflow_api_key, state.catalog)
