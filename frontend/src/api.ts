@@ -8,8 +8,10 @@ export async function requestHeaders(): Promise<Record<string, string>> {
   return { 'X-CSRF-Token': data.csrf_token }
 }
 
-export async function post<T>(path: string, data?: unknown): Promise<T> {
-  const response = await api.post<T>(path, data, { headers: await requestHeaders() })
+export async function post<T>(path: string, data?: unknown, workspaceUser?: string): Promise<T> {
+  const headers = await requestHeaders()
+  if (workspaceUser) headers['X-Workspace-User'] = workspaceUser
+  const response = await api.post<T>(path, data, { headers })
   return response.data
 }
 

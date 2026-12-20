@@ -130,32 +130,34 @@
 
 前置：T04、T05；固定输出两段文本，按屏障控制并发。P:runs。
 
-- [ ] T06.01 P 发送一条新消息 → `assert created and run.chat_id == chat.id`，请求与候选归同一组。
-- [ ] T06.02 P 消费完整组 → `assert types[0]=='run.started' and types[-1]=='run.completed'`，序号从 1 递增。
-- [ ] T06.03 P 同时提交两个相同请求 ID 和正文 → `assert a.id == b.id and provider.calls == 1`。
-- [ ] T06.04 P 同请求 ID 改正文 → `assert status == 409`，原记录不变。
-- [ ] T06.05 P 同会话已有活跃组，再用新 ID 提交 → `assert status == 409`，另一会话不被锁住。
-- [ ] T06.06 P 乙查询或取消甲的运行 → `assert (get_code,cancel_code)==(404,404)`，甲仍可继续。
-- [ ] T06.07 P 第一段后连续取消两次 → `assert final=='run.cancelled' and cancelled_count==1`。
-- [ ] T06.08 P 用屏障让完成与取消同时抵达 → `assert len(terminals)==1 and db_status==stream_status`。
-- [ ] T06.09 P 首段后断线 → `assert partial_saved and partial not in next_context`，未完成内容不作为下一轮回答。
-- [ ] T06.10 P 模拟重启后读取上次活跃组 → `assert interrupted and resend_count==0`。
-- [ ] T06.11 P 上游限流或异常 → `assert types[-1]=='run.failed' and token not in public_error`，返回中文说明。
+- [x] T06.01 P 发送一条新消息 → `assert created and run.chat_id == chat.id`，请求与候选归同一组。
+- [x] T06.02 P 消费完整组 → `assert types[0]=='run.started' and types[-1]=='run.completed'`，序号从 1 递增。
+- [x] T06.03 P 同时提交两个相同请求 ID 和正文 → `assert a.id == b.id and provider.calls == 1`。
+- [x] T06.04 P 同请求 ID 改正文 → `assert status == 409`，原记录不变。
+- [x] T06.05 P 同会话已有活跃组，再用新 ID 提交 → `assert status == 409`，另一会话不被锁住。
+- [x] T06.06 P 乙查询或取消甲的运行 → `assert (get_code,cancel_code)==(404,404)`，甲仍可继续。
+- [x] T06.07 P 第一段后连续取消两次 → `assert final=='run.cancelled' and cancelled_count==1`。
+- [x] T06.08 P 用屏障让完成与取消同时抵达 → `assert len(terminals)==1 and db_status==stream_status`。
+- [x] T06.09 P 首段后断线 → `assert partial_saved and partial not in next_context`，未完成内容不作为下一轮回答。
+- [x] T06.10 P 模拟重启后读取上次活跃组 → `assert interrupted and resend_count==0`。
+- [x] T06.11 P 上游限流或异常 → `assert types[-1]=='run.failed' and token not in public_error`，返回中文说明。
 
 ### T07 · SSE 客户端
 
 前置：T02、T06 的事件契约。V:stream。
 
-- [ ] T07.01 V 一块内含两个完整事件 → `expect(receivedSeq).toEqual([1,2])`。
-- [ ] T07.02 V 把中文“你好”按 UTF-8 单字节切块 → `expect(answer).toBe('你好')`。
-- [ ] T07.03 V 分割 CRLF 空行和多行 data，最后一帧紧邻流结束 → `expect(frames).toHaveLength(2)`，末段只显示一次。
-- [ ] T07.04 V 同一组重复序号 → `expect(answer).toBe('一次')`，不重复追加。
-- [ ] T07.05 V 两个候选交错发片段 → `expect(byCandidate).toEqual({a:'你好',b:'再见'})`。
-- [ ] T07.06 V 首次发送 → `expect(composerPosition).toBe('bottom')`，欢迎区消失，首段未结束即可阅读。
-- [ ] T07.07 V 点击停止 → `expect(cancelCalls).toBe(1)`，中断读取不会中断取消请求本身。
-- [ ] T07.08 V 刷新或收到幂等请求的 JSON 快照 → `expect(extraPostCount).toBe(0)`，只读取已有状态。
-- [ ] T07.09 V 失败后主动重试 → `expect(retry.request_id).not.toBe(first.request_id)`，原失败记录可追溯。
-- [ ] T07.10 L 阶段演示：固定慢速流先显示首段，再点停止并刷新 → 历史保留部分文本，无第二次计费请求。
+- [x] T07.01 V 一块内含两个完整事件 → `expect(receivedSeq).toEqual([1,2])`。
+- [x] T07.02 V 把中文“你好”按 UTF-8 单字节切块 → `expect(answer).toBe('你好')`。
+- [x] T07.03 V 分割 CRLF 空行和多行 data，最后一帧紧邻流结束 → `expect(frames).toHaveLength(2)`，末段只显示一次。
+- [x] T07.04 V 同一组重复序号 → `expect(answer).toBe('一次')`，不重复追加。
+- [x] T07.05 V 两个候选交错发片段 → `expect(byCandidate).toEqual({a:'你好',b:'再见'})`。
+- [x] T07.06 V 首次发送 → `expect(composerPosition).toBe('bottom')`，欢迎区消失，首段未结束即可阅读。
+- [x] T07.07 V 点击停止 → `expect(cancelCalls).toBe(1)`，中断读取不会中断取消请求本身。
+- [x] T07.08 V 刷新或收到幂等请求的 JSON 快照 → `expect(extraPostCount).toBe(0)`，只读取已有状态。
+- [x] T07.09 V 失败后主动重试 → `expect(retry.request_id).not.toBe(first.request_id)`，原失败记录可追溯。
+- [x] T07.10 L 阶段演示：固定慢速流先显示首段，再点停止并刷新 → 历史保留部分文本，无第二次计费请求。
+
+**2026-12-19 阶段 03 离线验收：** 29/30。`agent_chat_test` 从 `0002_chats` 升到 `0003_runs`，重复升级保留旧会话，`alembic check` 无差异。后端 T06.01–11 和前端 T07.01–09 单步及模块回归通过。补充跨账号、取消竞争、首帧前及多轮刷新用例后，后端 67/67、前端 33/33，类型检查与构建成功。Chrome 经 5173 代理请求本机后端，模型仅在测试进程注入。首段后停止，刷新只 GET，保留首段，生成总次数仍为 1；更换模型后模拟失败、显式重试成功，库中三条运行分别为取消、失败、完成。测试数据已清理。T05.09 未获真实调用授权和费用上限，未进行外部实测，未修改开发库。详见[第三课](../../learning/03.md)。
 
 ## 04 · 单智能体与联网搜索
 

@@ -20,7 +20,7 @@ export const useSession = defineStore('session', () => {
 
   async function createChat() {
     const owner = user.value
-    const chat = await post<{ id: string }>('/conversations', {})
+    const chat = await post<{ id: string }>('/conversations', {}, owner?.id)
     if (owner && owner === user.value) chats.value.unshift(chat)
   }
 
