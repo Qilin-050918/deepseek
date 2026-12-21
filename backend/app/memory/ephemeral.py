@@ -103,10 +103,10 @@ class TemporaryStore:
         self.stops = stops
         self.chats = {}
 
-    def create(self, scope):
-        chat = Conversation(id=new_id(), user_id=scope.user_id, mode='single')
+    def create(self, scope, mode='single'):
+        chat = Conversation(id=new_id(), user_id=scope.user_id, mode=mode)
         self.chats[chat.id] = TemporaryChat(scope, chat)
-        return Chat(id=chat.id, temporary=True, mode='single', head_id=None, kb_id=None)
+        return Chat(id=chat.id, temporary=True, mode=mode, head_id=None, kb_id=None)
 
     def get(self, scope, chat_id):
         self.expire(monotonic())

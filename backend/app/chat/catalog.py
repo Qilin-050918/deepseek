@@ -45,7 +45,7 @@ def title_for(text):
 
 
 def public(chat):
-    return {'id': chat.id, 'title': chat.title or '新对话', 'folder': chat.folder,
+    return {'id': chat.id, 'mode': chat.mode, 'title': chat.title or '新对话', 'folder': chat.folder,
             'created_at': chat.created_at.replace(tzinfo=timezone.utc).isoformat(),
             'pinned': chat.pinned, 'favorite': chat.favorite, 'archived': chat.archived,
             'model_alias': chat.model_alias, 'effort': chat.effort}

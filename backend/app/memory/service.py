@@ -44,7 +44,7 @@ async def change(db, vectors, scope, text, key=None):
     return {'id': key, 'pending': not done}
 
 
-async def recall(db, vectors, scope, query: str) -> list[str]:
+async def recall(db, vectors, scope, query: str, *, versions=None) -> list[str]:
     try:
         hits = await asyncio.to_thread(vectors.query, scope.user_id, query)
     except Exception:
@@ -56,4 +56,15 @@ async def recall(db, vectors, scope, query: str) -> list[str]:
     rows = await db.scalars(select(Memory).where(Memory.user_id == scope.user_id,
                             Memory.id.in_([key for key, _ in hits]), Memory.text.is_not(None)))
     valid = {(row.id, row.version): row.text for row in rows}
+    if versions is not None:
+        versions.update(hit for hit in hits if hit in valid)
     return [valid[hit] for hit in hits if hit in valid]
+
+
+async def still_current(sessions, scope, versions):
+    # 只查权威库，不依赖可能仍在等待清理的向量副本。
+    async with sessions() as db:
+        rows = await db.execute(select(Memory.id, Memory.version).where(
+            Memory.user_id == scope.user_id, Memory.text.is_not(None),
+            Memory.id.in_([key for key, _ in versions])))
+        return versions <= {(key, version) for key, version in rows}
