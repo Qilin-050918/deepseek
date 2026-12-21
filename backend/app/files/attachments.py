@@ -46,8 +46,6 @@ async def bind(db, chat, question_id, ids, regenerate=False):
 def ensure_readable(row):
     if row.status != 'ready':
         raise HTTPException(409, '附件尚未就绪')
-    if kind(row.name) in ('image', 'audio', 'video'):
-        raise HTTPException(422, '当前仅支持媒体上传与下载，尚未接入多模态解析')
 
 
 def check_temporary(jobs, temp, ids):
@@ -133,10 +131,19 @@ async def for_chat(ctx, jobs, temporary, size):
                                 Attachment.version_id.in_([*ctx.version_ids, question]))
             rows = list(await db.scalars(select(Upload).where(Upload.id.in_(keys),
                               Upload.user_id == ctx.scope.user_id, Upload.status == 'ready')))
+    # 历史图片不重新发送，当前问题的多图顺序由用户选择顺序决定，不按 UUID 或 SQL 返回顺序。
+    from app.media.vision import describe
+    by_id = {r.id: r for r in rows if kind(r.name) == 'image'}
+    images = [by_id[k] for k in ctx.run.body.get('attachment_ids', []) if k in by_id]
+    rows = [r for r in rows if r.id not in by_id] + images
     if not rows:
         return []
-    space = min(size, 48000) // len(rows) - 8
+    description = await describe(ctx, jobs, images)
+    space = min(size - len(description.encode()) - 8, 48000) // len(rows) - 8
     if space < 256:
         raise ValueError('附件超出窗口')
-    return [{'role': 'user', 'content': await asyncio.to_thread(excerpt, jobs, row, ctx.run.body['text'], space)}
-            for row in rows]
+    messages = [{'role': 'user', 'content': await asyncio.to_thread(excerpt, jobs, row, ctx.run.body['text'], space)}
+                for row in rows]
+    if description:
+        messages.append({'role': 'user', 'content': description})
+    return messages

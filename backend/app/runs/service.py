@@ -37,7 +37,7 @@ async def snapshot(db: AsyncSession, run: Run) -> dict:
     trace = await db.scalars(select(RunEvent).where(
         RunEvent.run_id == run.id, RunEvent.candidate_id == candidate.id,
         RunEvent.type.in_(['node.started', 'node.completed', 'node.failed', 'tool.started',
-                           'tool.completed', 'tool.failed', 'citation', 'context.warning']),
+                           'tool.completed', 'tool.failed', 'citation', 'context.warning', 'image', 'image.confirmation_needed']),
     ).order_by(RunEvent.seq))
     return {'id': run.id, 'chat_id': run.chat_id, 'status': run.status, 'seq': run.seq,
             'trace': [Event.model_validate(event).model_dump() for event in trace],
@@ -58,6 +58,11 @@ async def begin(db: AsyncSession, scope: Scope, chat_id: str, body: RunInput,
     if not chat:
         raise HTTPException(404, '会话不存在')
     payload = body.model_dump(mode='json', exclude_unset=False)
+    if body.output != 'image':
+        payload.pop('image_confirmed')
+        payload.pop('image_size')
+    if not payload['vision_confirmed']:
+        payload.pop('vision_confirmed')  # 保持旧请求重放兼容
     if not body.regenerate_id:
         payload.pop('regenerate_id', None)  # 兼容 0003 已有的幂等请求
     existing = await db.scalar(select(Run).where(Run.chat_id == chat_id, Run.user_id == scope.user_id,
@@ -70,7 +75,7 @@ async def begin(db: AsyncSession, scope: Scope, chat_id: str, body: RunInput,
     if active:
         raise HTTPException(409, '当前会话已有回答正在生成')
     try:
-        route = catalog.for_chat(body.models[0], body.effort, text=body.text)
+        effort = 'auto' if body.output == 'image' else catalog.for_chat(body.models[0], body.effort, text=body.text).effort
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
     if payload['parent_id'] != chat.head_id:
@@ -88,7 +93,7 @@ async def begin(db: AsyncSession, scope: Scope, chat_id: str, body: RunInput,
         if not prompt or prompt.text != body.text:
             raise HTTPException(409, '重答不能修改原问题')
     from app.files.attachments import bind
-    run, reply, _ = await add_turn(db, chat, payload, route.effort, prompt)
+    run, reply, _ = await add_turn(db, chat, payload, effort, prompt)
     await bind(db, chat, reply.parent_id, payload['attachment_ids'], prompt is not None)
     await db.commit()
     return run, True

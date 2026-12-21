@@ -49,23 +49,19 @@ def office(data, ext):
             book.close()
 
 
-def segments(data, name, budget):
+def segments(data, name, budget, work=None):
     ext = Path(name).suffix.lower()
     if ext == '.zip':
         for path, raw in members(data, budget):
-            for segment in segments(raw, path, budget):
+            for segment in segments(raw, path, budget, work):
                 yield Segment(segment.text, f'{path} · {segment.locator}')
     elif ext in OFFICE:
         for _ in members(data, budget, office=True):
             pass  # 解析器读取之前逐项验证真实展开量
         yield from office(data, ext)
     elif ext == '.pdf':
-        from pypdf import PdfReader
-        pdf = PdfReader(BytesIO(data))
-        if pdf.is_encrypted:
-            raise ValueError('不支持加密 PDF')
-        for i, page in enumerate(pdf.pages, 1):
-            yield Segment(page.extract_text().strip(), f'第 {i} 页')
+        from app.media.ocr import ocr_pages
+        yield from ocr_pages(data, work)
     elif TYPES.get(ext) in ('document', 'code'):
         text = data.decode('utf-8-sig')
         if '\0' in text:
@@ -93,10 +89,10 @@ def segments(data, name, budget):
         raise ValueError('文件类型不支持文本提取')
 
 
-def extract(data: bytes, name: str, budget=None) -> list[Segment]:
+def extract(data: bytes, name: str, budget=None, work=None) -> list[Segment]:
     result = []
     total = 0
-    for part in segments(data, name, budget or Expansion()):
+    for part in segments(data, name, budget or Expansion(), work):
         if part.text.strip():
             total += len(part.text)
             if len(result) >= 250_000 or total > 50_000_000:

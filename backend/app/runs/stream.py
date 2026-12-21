@@ -12,6 +12,7 @@ from app.auth.types import Scope
 from app.chat.catalog import title_for
 from app.chat.history import path
 from app.chat.models import Conversation, MessageVersion
+from app.media.work import MediaError
 from app.memory.context import build_context, cost
 from app.memory.models import Memory
 from app.memory.service import recall
@@ -123,6 +124,33 @@ async def events(state, scope: Scope, run: Run, stop: asyncio.Event, temporary=N
         return temporary.record(run.id, kind, data)
 
     try:
+        from app.media.images import drawing_request, generate_image
+        image = body['output'] == 'image'
+        offer = not image and drawing_request(body['text'])
+        if image or offer:
+            started = await save('run.started', {'chat_id':run.chat_id, 'effort':'auto'})
+            yield started
+            if started.type != 'run.started':
+                return
+            if image:
+                result = await generate_image(state, scope, run, stop, temporary)
+            if image:
+                if not result or stop.is_set():
+                    yield await save('run.cancelled', {})
+                    return
+                event = await save('image', result)
+                answer = '已模拟生成一张图片，未调用真实绘图服务。' if result['simulated'] else '已生成一张图片。'
+            else:
+                event = await save('image.confirmation_needed', {})
+                answer = '尚未生成图片，请先检查提示词并确认绘图。'
+            yield event
+            if event.type.startswith('run.'):
+                return
+            delta = await save('answer.delta', {'text':answer})
+            yield delta
+            if delta.type == 'answer.delta':
+                yield await save('run.cancelled' if stop.is_set() else 'run.completed', {})
+            return
         route = state.catalog.for_chat(body['models'][0], body['effort'], text=body['text'])
         started = await save('run.started', {'chat_id': run.chat_id, 'effort': route.effort})
         yield started
@@ -164,7 +192,11 @@ async def events(state, scope: Scope, run: Run, stop: asyncio.Event, temporary=N
             return
         from app.files.attachments import for_chat
         materials = await for_chat(ctx, state.files, temporary, window - reserved)
-        ctx.history = [*await build_context(ctx, window, reserved + cost(materials)), *materials]
+        if stop.is_set():
+            yield await save('run.cancelled', {})
+            return
+        ctx.history = await build_context(ctx, window, reserved + cost(materials))
+        ctx.history = [*ctx.history, *materials]
         if ctx.warning:
             warning = await save('context.warning', {'message': ctx.warning})
             yield warning
@@ -179,6 +211,8 @@ async def events(state, scope: Scope, run: Run, stop: asyncio.Event, temporary=N
                     break
                 yield event
         yield await save('run.cancelled' if stop.is_set() else 'run.completed', {})
+    except MediaError as exc:
+        yield await save('run.failed', {'message': str(exc)})
     except Exception:
         # SDK 异常可能包含密钥、提示词或上游原始响应，不能原样写入事件。
         yield await save('run.failed', {'message': '生成失败或服务繁忙，请稍后重试'})

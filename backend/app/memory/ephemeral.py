@@ -32,13 +32,13 @@ class TemporaryChat:
         if payload['parent_id'] != self.chat.head_id or body.regenerate_id:
             raise HTTPException(409, '临时会话版本无效')
         try:
-            route = catalog.for_chat(body.models[0], body.effort, text=body.text)
+            effort = 'auto' if body.output == 'image' else catalog.for_chat(body.models[0], body.effort, text=body.text).effort
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
         run = Run(id=new_id(), chat_id=self.chat.id, user_id=self.scope.user_id, request_id=payload['request_id'],
                   body=payload, status='running', seq=0)
         self.runs[run.id] = (run, dict(id=run.id, chat_id=self.chat.id, candidate_id=new_id(), input=payload,
-            status='running', seq=0, effort=route.effort, answer='', head_id=self.chat.head_id,
+            status='running', seq=0, effort=effort, answer='', head_id=self.chat.head_id,
             trace=[], usage=None, error=None))
         return run, None
 

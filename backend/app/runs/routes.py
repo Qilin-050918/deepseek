@@ -51,6 +51,8 @@ async def cancel(run_id: UUID, scope: CurrentScope, db: Database, request: Reque
 @router.post('/conversations/{chat_id}/runs')
 async def send(chat_id: UUID, body: RunInput, scope: CurrentScope, db: Database, request: Request):
     state = request.app.state
+    from app.media.images import validate_request
+    validate_request(body, state.painter)
     if item := state.temporary.get(scope, str(chat_id)):
         await db.commit()
         from app.files.attachments import check_temporary
