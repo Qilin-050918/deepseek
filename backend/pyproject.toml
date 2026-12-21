@@ -19,11 +19,19 @@ dependencies = [
     "uvicorn",
     "chromadb>=1.1,<2",
     "fpdf2>=2.8,<3",
+    "python-multipart>=0.0.37",
+    "pypdf>=5",
+    "python-docx>=1.2.0",
+    "python-pptx>=1.0.2",
+    "openpyxl>=3.1.5",
+    "pyyaml>=6.0.5",
+    "defusedxml>=0.7.1",
+    "pillow>=13.0.0",
+    "mutagen>=1.48.1",
 ]
 
 [dependency-groups]
 dev = [
-    "pypdf>=5",
     "pytest",
     "pytest-asyncio",
 ]

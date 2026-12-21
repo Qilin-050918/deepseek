@@ -13,8 +13,8 @@ class RunInput(BaseModel):
     models: list[str] = Field(min_length=1, max_length=1)
     effort: str = 'auto'
     output: Literal['text'] = 'text'
-    attachment_ids: list[UUID] = Field(default_factory=list, max_length=0)
-    kb_id: None = None
+    attachment_ids: list[UUID] = Field(default_factory=list, max_length=10)
+    kb_id: UUID | None = None
     confirmed: Literal[True]
 
     @field_validator('text')

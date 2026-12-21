@@ -142,6 +142,11 @@ async def events(state, scope: Scope, run: Run, stop: asyncio.Event, temporary=N
         provider = state.provider or SiliconFlow(state.settings.siliconflow_api_key, state.catalog)
         ctx = TaskContext(scope, chat, run, candidate_id, Budget(), stop, provider, route, messages, state.search,
                           temporary=temporary is not None, sessions=None if temporary else sessions, version_ids=versions)
+        if chat.kb_id and route.use_tools:
+            from app.kb.retrieve import current, retrieve, valid_sources
+            if await current(state.knowledge, ctx, chat.kb_id):
+                ctx.retrieve = lambda query: retrieve(state.knowledge, ctx, query)
+                ctx.valid_sources = lambda: valid_sources(state.knowledge, ctx)
         if not temporary and route.use_tools:
             async with sessions() as db:
                 enabled = await db.scalar(select(Memory.id).where(
@@ -157,7 +162,9 @@ async def events(state, scope: Scope, run: Run, stop: asyncio.Event, temporary=N
         if reserved > window:
             yield await save('run.failed', {'message': '当前问题超出模型窗口，请缩短后重试'})
             return
-        ctx.history = await build_context(ctx, window, reserved)
+        from app.files.attachments import for_chat
+        materials = await for_chat(ctx, state.files, temporary, window - reserved)
+        ctx.history = [*await build_context(ctx, window, reserved + cost(materials)), *materials]
         if ctx.warning:
             warning = await save('context.warning', {'message': ctx.warning})
             yield warning

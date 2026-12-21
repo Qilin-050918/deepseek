@@ -68,9 +68,10 @@ def safe_url(value: str) -> bool:
 
 
 class Citations:
-    """跨分片识别 [网页 N]，仅让可回查的编号进入正文。"""
-    def __init__(self, sources: list[Source]):
+    """跨分片识别网页与资料编号；文件 ID 和定位符只取自真实命中。"""
+    def __init__(self, sources: list[Source], documents=None):
         self.sources = sources
+        self.documents = documents if documents is not None else []
         self.pending = ''
         self.seen = set()
 
@@ -80,21 +81,27 @@ class Citations:
         links = []
         if not final:
             pos = text.rfind('[')
-            if pos >= 0 and re.fullmatch(r'\[(?:网(?:页\s*\d*)?)?', text[pos:]):
+            if pos >= 0 and re.fullmatch(r'\[(?:网(?:页\s*\d*)?|资(?:料\s*\d*)?)?', text[pos:]):
                 text, self.pending = text[:pos], text[pos:]
 
         def resolve(match):
-            digits = match[1]
+            kind, digits = match.groups()
+            records = self.sources if kind == '网页' else self.documents
             index = int(digits) if len(digits) < 7 else 0
-            if not 1 <= index <= len(self.sources):
+            if not 1 <= index <= len(records):
                 return ''
-            if index not in self.seen:
-                source = self.sources[index - 1]
-                links.append({'id': index, 'title': source.title, 'url': source.url})
-                self.seen.add(index)
-            return f'[网页 {index}]'
+            if (kind, index) not in self.seen:
+                source = records[index - 1]
+                link = {'id': index, 'title': source.title}
+                if kind == '网页':
+                    link['url'] = source.url
+                else:
+                    link.update(file_id=source.file_id, locator=source.locator)
+                links.append(link)
+                self.seen.add((kind, index))
+            return f'[{kind} {index}]'
 
-        return re.sub(r'\[网页\s*(\d+)\]', resolve, text), links
+        return re.sub(r'\[(网页|资料)\s*(\d+)\]', resolve, text), links
 
 
 class Tavily:
