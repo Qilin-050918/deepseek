@@ -12,6 +12,14 @@ from app.providers.types import Message, ModelRoute
 from app.runs.models import Run
 
 
+@dataclass(frozen=True)
+class AttachmentSource:
+    file_id: str
+    title: str
+    locator: str
+    kind: str
+
+
 @dataclass
 class TaskContext:
     scope: Scope
@@ -29,7 +37,12 @@ class TaskContext:
     sessions: object | None = None
     warning: str = ''
     version_ids: list[str] = field(default_factory=list)
-    recall: Callable[[str], Awaitable[list[str]]] | None = None
+    recall: Callable[..., Awaitable[list[str]]] | None = None
     retrieve: Callable | None = None
     documents: list = field(default_factory=list)
-    valid_sources: Callable[[], Awaitable[bool]] | None = None
+    valid_sources: Callable[..., Awaitable[bool]] | None = None
+    materials: list[Message] = field(default_factory=list)
+    attachments: list[AttachmentSource] = field(default_factory=list)
+    report: Callable[[str, dict], None] | None = None
+    usage: list[int | None] = field(default_factory=list)
+    input_limit: int = 131072

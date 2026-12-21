@@ -6,7 +6,7 @@ from time import monotonic
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from app.agents.single import run_single
+from app.agents.supervisor import run_agent
 from app.chat.models import Conversation, MessageVersion, Feedback
 from app.chat.actions import public
 from app.runs.models import Candidate, Citation, Run, RunEvent, new_id
@@ -32,7 +32,7 @@ async def compare(contexts, body):
         start = monotonic()
         success = False
         try:
-            async with aclosing(run_single(ctx, body)) as source:
+            async with aclosing(run_agent(ctx, body)) as source:
                 async for event in source:
                     if event.type == 'answer.delta' and event.data['text'].strip():
                         success = True

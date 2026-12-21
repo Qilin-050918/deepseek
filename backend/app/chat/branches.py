@@ -71,7 +71,7 @@ async def history(db, scope, chat_id):
     pending = await db.scalar(select(Run).where(Run.chat_id == chat.id, Run.status == 'choosing'))
     if pending:
         turns.append(await snapshot(db,pending))
-    return {'id': chat.id, 'head_id': chat.head_id, 'turns': turns, 'model_alias': chat.model_alias, 'effort': chat.effort, 'kb_id': chat.kb_id}
+    return {'id': chat.id, 'mode': chat.mode, 'head_id': chat.head_id, 'turns': turns, 'model_alias': chat.model_alias, 'effort': chat.effort, 'kb_id': chat.kb_id}
 
 
 async def fork(db, scope, chat_id, data, jobs):

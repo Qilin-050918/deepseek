@@ -21,11 +21,14 @@ class Source:
     kb_id: str
 
 
-async def valid_sources(index, ctx):
-    kb_id = ctx.documents[0].kb_id
+async def valid_sources(index, ctx, documents=None):
+    documents = ctx.documents if documents is None else documents
+    if not documents:
+        return True
+    kb_id = documents[0].kb_id
     live = await current(index, ctx, kb_id)
     return all(hit.kb_id == kb_id and hit.doc_id in live and live[hit.doc_id][0].version == hit.version
-               for hit in ctx.documents)
+               for hit in documents)
 
 
 async def current(index, ctx, kb_id):

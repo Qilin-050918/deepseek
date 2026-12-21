@@ -6,7 +6,8 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
 from app.agents.budget import Budget
-from app.agents.single import run_single
+from app.agents.roles import Unavailable
+from app.agents.supervisor import run_agent
 from app.agents.state import TaskContext
 from app.auth.types import Scope
 from app.chat.catalog import title_for
@@ -135,11 +136,41 @@ async def events(state, scope: Scope, run: Run, stop: asyncio.Event, temporary=N
         image = body['output'] == 'image'
         offer = not dual and not image and drawing_request(body['text'])
         if image or offer:
+            if temporary:
+                mode = temporary.chat.mode
+            else:
+                async with sessions() as db:
+                    mode = await db.scalar(select(Conversation.mode).where(Conversation.id == run.chat_id,
+                                           Conversation.user_id == scope.user_id, Conversation.deleted_at.is_(None)))
+                if mode is None:
+                    raise MediaError('会话不可用')
             started = await save('run.started', {'chat_id':run.chat_id, 'effort':'auto'})
             yield started
             if started.type != 'run.started':
                 return
-            if image:
+            if mode == 'multi':
+                from time import monotonic
+                from app.agents.specialists.image import build
+                before = monotonic()
+                info = dict(node='specialist', role='image', task_id='image')
+                step = await save('node.started', info)
+                yield step
+                if step.type != 'node.started':
+                    return
+                async def draw():
+                    return await generate_image(state, scope, run, stop, temporary)
+                graph = build(draw=draw if image else None)
+                output = await graph.ainvoke({'instruction':body['text']})
+                result = output.get('image')
+                if stop.is_set():
+                    yield await save('run.cancelled', {})
+                    return
+                step = await save('node.completed', dict(info, elapsed_ms=round((monotonic()-before)*1000),
+                                                         tools_used=int(image), generations_used=0))
+                yield step
+                if step.type != 'node.completed':
+                    return
+            elif image:
                 result = await generate_image(state, scope, run, stop, temporary)
             if image:
                 if not result or stop.is_set():
@@ -188,23 +219,26 @@ async def events(state, scope: Scope, run: Run, stop: asyncio.Event, temporary=N
                                 temporary=temporary is not None, sessions=None if temporary else sessions, version_ids=versions)
                     for cid,choice in zip(ids,routes,strict=True)]
         ctx = contexts[0]
-        if chat.kb_id and (any(r.use_tools for r in routes)):
+        if chat.kb_id and (chat.mode == 'multi' or any(r.use_tools for r in routes)):
             from app.kb.retrieve import current, retrieve, valid_sources
             if await current(state.knowledge, ctx, chat.kb_id):
                 for side in contexts:
                     side.retrieve = lambda query, side=side: retrieve(state.knowledge, side, query)
-                    side.valid_sources = lambda side=side: valid_sources(state.knowledge, side)
-        if not temporary and (any(r.use_tools for r in routes)):
+                    side.valid_sources = lambda docs=None, side=side: valid_sources(state.knowledge, side, docs)
+        if not temporary and (chat.mode == 'multi' or any(r.use_tools for r in routes)):
             async with sessions() as db:
                 enabled = await db.scalar(select(Memory.id).where(
                     Memory.user_id == scope.user_id, Memory.text.is_not(None)).limit(1))
             if enabled:
-                async def read_memory(query):
+                async def read_memory(query, versions=None):
                     async with sessions() as db:
-                        return await recall(db, state.vectors, scope, query)
+                        return await recall(db, state.vectors, scope, query, versions=versions)
                 for side in contexts:
                     side.recall = read_memory
-        specs = [state.catalog.models[a] for r in routes for a in {r.alias, r.router_alias}]
+        aliases = {r.alias for r in routes}
+        if chat.mode == 'single':
+            aliases.update(r.router_alias for r in routes)
+        specs = [state.catalog.models[a] for a in aliases]
         window = min(m.context_window for m in specs)
         reserved = max(m.reserved_tokens for m in specs) + cost([{'role': 'user', 'content': body['text']}])
         continuation = []
@@ -221,7 +255,13 @@ async def events(state, scope: Scope, run: Run, stop: asyncio.Event, temporary=N
             yield await save('run.cancelled', {})
             return
         ctx.history = await build_context(ctx, window, reserved + cost(materials))
-        ctx.history = [*ctx.history, *materials]
+        if chat.mode == 'multi':
+            for side in contexts:
+                side.materials = materials
+                side.attachments = ctx.attachments
+                side.input_limit = window - max(m.reserved_tokens for m in specs)
+        else:
+            ctx.history = [*ctx.history, *materials]
         if dual:
             from copy import deepcopy
             contexts[1].history = deepcopy(ctx.history)
@@ -254,7 +294,7 @@ async def events(state, scope: Scope, run: Run, stop: asyncio.Event, temporary=N
             if first.type != 'answer.delta':
                 return
         added_text = False
-        source = run_single(ctx, request)
+        source = run_agent(ctx, request)
         async with aclosing(chunks(source, stop)) as parts:
             async for part in parts:
                 if part.type == 'answer.delta' and part.data['text'].strip():
@@ -268,7 +308,7 @@ async def events(state, scope: Scope, run: Run, stop: asyncio.Event, temporary=N
             yield await save('run.failed', {'message':'没有收到新的续写正文，已保留原残片'})
             return
         yield await save('run.cancelled' if stop.is_set() else 'run.completed', {})
-    except MediaError as exc:
+    except (MediaError, Unavailable) as exc:
         yield await save('run.failed', {'message': str(exc)})
     except Exception:
         # SDK 异常可能包含密钥、提示词或上游原始响应，不能原样写入事件。

@@ -116,8 +116,9 @@ def excerpt(jobs, row, query, size):
 
 
 async def for_chat(ctx, jobs, temporary, size):
+    selected = ctx.run.body.get('attachment_ids', []) if ctx.chat.mode == 'multi' else []
     if temporary:
-        keys = dict.fromkeys(key for run, _ in temporary.runs.values()
+        keys = selected or dict.fromkeys(key for run, _ in temporary.runs.values()
                              if run.status == 'completed' or run.id == ctx.run.id
                              for key in run.body.get('attachment_ids', []))
         rows = check_temporary(jobs, temporary, keys)
@@ -129,13 +130,20 @@ async def for_chat(ctx, jobs, temporary, size):
             keys = refs().where(Conversation.id == ctx.chat.id, Conversation.deleted_at.is_(None),
                                 Conversation.user_id == ctx.scope.user_id,
                                 Attachment.version_id.in_([*ctx.version_ids, question]))
+            if selected:
+                keys = keys.where(Attachment.file_id.in_(selected))
             rows = list(await db.scalars(select(Upload).where(Upload.id.in_(keys),
                               Upload.user_id == ctx.scope.user_id, Upload.status == 'ready')))
+    if selected:
+        # 用户本轮重新选了附件，不把其他轮次的附件一起送入专项任务。
+        by_key = {r.id:r for r in rows}
+        rows = [by_key[k] for k in selected if k in by_key]
     # 历史图片不重新发送，当前问题的多图顺序由用户选择顺序决定，不按 UUID 或 SQL 返回顺序。
     from app.media.vision import describe
     by_id = {r.id: r for r in rows if kind(r.name) == 'image'}
     images = [by_id[k] for k in ctx.run.body.get('attachment_ids', []) if k in by_id]
-    rows = [r for r in rows if r.id not in by_id] + images
+    if not selected:
+        rows = [r for r in rows if r.id not in by_id] + images
     if not rows:
         return []
     description = await describe(ctx, jobs, images)
@@ -144,6 +152,10 @@ async def for_chat(ctx, jobs, temporary, size):
         raise ValueError('附件超出窗口')
     messages = [{'role': 'user', 'content': await asyncio.to_thread(excerpt, jobs, row, ctx.run.body['text'], space)}
                 for row in rows]
+    from app.agents.state import AttachmentSource
+    ctx.attachments = [AttachmentSource(row.id, row.name,
+                       '附件节选' if '【相关节选，非全文】' in message['content'] else '会话附件', kind(row.name))
+                       for row, message in zip(rows, messages, strict=True)]
     if description:
         messages.append({'role': 'user', 'content': description})
     return messages

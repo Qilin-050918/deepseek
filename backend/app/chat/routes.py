@@ -15,7 +15,7 @@ router = APIRouter(prefix='/api/conversations', tags=['私有会话'])
 @router.post('', status_code=201)
 async def create(scope: CurrentScope, db: Database, data: NewChat, request: Request) -> Chat:
     if data.temporary:
-        return request.app.state.temporary.create(scope)
+        return request.app.state.temporary.create(scope, data.mode)
     return await service.create_chat(db, scope, data)
 
 
