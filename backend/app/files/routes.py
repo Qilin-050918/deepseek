@@ -38,10 +38,19 @@ async def multipart(request, settings):
         raise HTTPException(422, '上传表单无效') from None
 
 
+@router.get('/frame-model')
+async def frame_model_info(request: Request, scope: CurrentScope):
+    state = request.app.state
+    return {'model': state.settings.verified_vision_model if state.vision else None}
+
+
 @router.post('', status_code=202)
-async def upload(request: Request, scope: CurrentScope, db: Database, chat_id: UUID | None = None):
+async def upload(request: Request, scope: CurrentScope, db: Database,
+                 chat_id: UUID | None = None, frame_model: str | None = None):
     state = request.app.state
     jobs = state.files
+    if frame_model and (not state.vision or frame_model != state.settings.verified_vision_model):
+        raise HTTPException(409, '视觉模型已变化，请重新确认')
     chat = str(chat_id) if chat_id else None
     temp = state.temporary.get(scope, chat) if chat else None
     if chat and not temp:
@@ -75,7 +84,7 @@ async def upload(request: Request, scope: CurrentScope, db: Database, chat_id: U
     finally:
         await form.close()
     for row in rows:
-        jobs.enqueue(row)
+        jobs.enqueue(row, frame_model if row.name.lower().endswith(('.mp4', '.mov')) else None)
     return {'items': [public(row) for row in rows]}
 
 
@@ -98,6 +107,11 @@ async def download(file_id: UUID, request: Request, scope: CurrentScope, db: Dat
         from fastapi.responses import PlainTextResponse
         from app.files.attachments import read_segments
         from app.files.limits import OFFICE
+        from fastapi.responses import FileResponse
+        media = {'.wav':'audio/wav', '.mp3':'audio/mpeg', '.m4a':'audio/mp4', '.mp4':'video/mp4', '.mov':'video/quicktime'}
+        if mime := media.get(Path(row.name).suffix.lower()):
+            return FileResponse(jobs.storage(row).path(row.key), media_type=mime,
+                headers={'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff'})
         if Path(row.name).suffix.lower() in (*OFFICE, '.zip'):
             def preview_text():
                 return '\n'.join(f'{part.locator}：{part.text}' for part in read_segments(jobs, row))
@@ -125,5 +139,9 @@ async def change(file_id: UUID, request: Request, scope: CurrentScope, db: Datab
     if retry:
         jobs.enqueue(row)
     else:
+        if worker := jobs.workers.get(row.id):
+            worker.cancel()
+            if child := worker.process:
+                await asyncio.to_thread(child.wait)
         await jobs.remove(row)
     return public(row)

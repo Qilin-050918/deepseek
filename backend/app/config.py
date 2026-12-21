@@ -21,8 +21,16 @@ class Settings(BaseSettings):
     batch_bytes: int = 100_000_000
     batch_count: int = 10
     file_mb: dict[str, int] = dict(image=10, document=50, code=5, zip=50, audio=50, video=100)
-    max_pixels: int = 40_000_000
+    max_pixels: int = 25_000_000
+    ocr_timeout: float = 30
+    media_root: Path = Path(__file__).resolve().parents[1] / '.cache' / 'media'
+    verified_vision_model: str | None = None
+    verified_image_model: str | None = None
+    verified_image_sizes: list[str] = []
+    image_download_hosts: list[str] = []
+    image_timeout: float = 120
     media_seconds: int = 900
+    asr_timeout: float = 600
     archive_count: int = 100
     archive_bytes: int = 200_000_000
     knowledge_bytes: int = 1_000_000_000

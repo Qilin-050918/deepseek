@@ -36,13 +36,12 @@ class Offline:
             yield ModelChunk(text='临时附件第二页：ORANGE-72。')
 
 
-async def exercise(browser, name):
+async def login_page(browser, name):
     page = await browser.new_page(viewport={'width': 1280, 'height': 820})
     page.set_default_timeout(12000)
     page.on('pageerror', lambda error: print('浏览器异常', error))
     page.on('response', lambda response: print(response.status, response.url) if response.status >= 400 else None)
     page.on('dialog', lambda dialog: asyncio.create_task(dialog.accept()))
-    file = {'name':'讲义.pdf', 'mimeType':'application/pdf', 'buffer':lecture()}
     button = lambda label: page.get_by_role('button', name=label, exact=True)
     await page.goto(ORIGIN)
     await page.get_by_text('还没有账号？注册').click()
@@ -54,6 +53,13 @@ async def exercise(browser, name):
     await page.locator('input[name=username]').fill(name)
     await page.locator('input[name=password]').fill(password)
     await button('登录').click()
+    await button('临时对话').wait_for()
+    return page, button
+
+
+async def exercise(browser, name):
+    page, button = await login_page(browser, name)
+    file = {'name':'讲义.pdf', 'mimeType':'application/pdf', 'buffer':lecture()}
 
     async def ask():
         await page.locator('textarea').fill('讲义中路由代号是什么？')
@@ -104,12 +110,14 @@ async def exercise(browser, name):
     print('删除后新回答无引用，历史回答原样保留')
 
 
-async def main():
+async def main(scenario=exercise, configure=None):
     os.environ.update(FRONTEND_ORIGIN=ORIGIN, JWT_SECRET=uuid4().hex)
     app = create_app(testing=True)
     app.state.provider = Offline()
     app.state.catalog = Catalog([ModelSpec(alias='local', label='离线演示', model_id='local/test',
                                           tools=True, verified=True)], configured=True)
+    if configure:
+        configure(app)
     app.mount('/', StaticFiles(directory=ROOT / 'frontend/dist', html=True))
     server = uvicorn.Server(uvicorn.Config(app, host='127.0.0.1', port=18766, log_level='warning'))
     task = asyncio.create_task(server.serve())
@@ -124,7 +132,7 @@ async def main():
         async with async_playwright() as playwright:
             browser = await playwright.chromium.launch(channel='chrome', headless=True)
             try:
-                await exercise(browser, name)
+                await scenario(browser, name)
             finally:
                 await browser.close()
     finally:

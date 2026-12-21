@@ -27,4 +27,6 @@ async def resolve(request: Request, scope: CurrentScope, selection: ModelSelecti
             if other.use_tools and other.router_alias != route.router_alias:
                 result['alternate_router'] = other.router_alias
                 break
+    if getattr(request.app.state, 'vision', None):
+        result['vision_model'] = request.app.state.settings.verified_vision_model or '离线视觉演示'
     return result

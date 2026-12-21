@@ -98,11 +98,12 @@ async def fork(db, scope, chat_id, data, jobs):
         reply.text, copy.head_id = answer.text, reply.id
         # 复制可见出处，不复制模型状态、后继轮次或原会话执行过程。
         for event in source['trace']:
-            if event['type'] == 'citation':
+            if event['type'] in ('citation', 'image', 'image.confirmation_needed'):
                 run.seq += 1
-                db.add(Citation(candidate_id=candidate.id, source=event['data']))
+                if event['type'] == 'citation':
+                    db.add(Citation(candidate_id=candidate.id, source=event['data']))
                 db.add(RunEvent(run_id=run.id, candidate_id=candidate.id, seq=run.seq,
-                                type='citation', data=event['data']))
+                                type=event['type'], data=event['data']))
     drafts = []
     try:
         if data.edit:

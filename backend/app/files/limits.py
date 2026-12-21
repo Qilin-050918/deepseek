@@ -4,7 +4,6 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from fastapi import HTTPException
-from mutagen import File as Media
 from PIL import Image
 
 EXTENSIONS = {
@@ -57,12 +56,8 @@ def validate(path, name, settings):
                     raise HTTPException(413, f'{name} 图片像素超限')
                 image.verify()
         elif group in ('audio', 'video'):
-            media = Media(path)
-            formats = {'.mp3': 'MP3', '.wav': 'WAVE', '.m4a': 'MP4', '.mp4': 'MP4', '.mov': 'MP4'}
-            if type(media).__name__ != formats[ext] or media.info.length <= 0:
-                raise ValueError
-            if media.info.length > settings.media_seconds:
-                raise HTTPException(413, f'{name} 时长超限')
+            from app.media.probe import validate_media
+            validate_media(path, ext, settings)
         elif ext in OFFICE or ext == '.zip':
             with ZipFile(path) as archive:
                 if ext in OFFICE and OFFICE[ext] not in archive.namelist():

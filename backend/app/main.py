@@ -7,6 +7,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from app.media.images import Painter
+from app.media.routes import router as images_router
 from app.kb.index import Knowledge
 from app.kb.routes import router as knowledge_router
 from app.files.jobs import Jobs
@@ -109,6 +111,9 @@ def create_app(*, testing: bool = False) -> FastAPI:
                 await asyncio.gather(*cleaners, return_exceptions=True)
                 for chat in list(app.state.temporary.chats.values()):
                     app.state.temporary.close(chat.scope)
+                files.closing = True
+                for worker in list(files.workers.values()):
+                    worker.cancel()
                 await asyncio.gather(*files.tasks.values(), return_exceptions=True)
                 if scratch:
                     scratch.cleanup()
@@ -128,7 +133,12 @@ def create_app(*, testing: bool = False) -> FastAPI:
         not testing and key and key.get_secret_value().strip()
     ))
     app.state.vectors = Vectors(None if testing else Path(__file__).resolve().parents[1] / 'chroma')
+    from app.media.vision import Vision
+    app.state.vision = Vision(settings) if not testing and settings.verified_vision_model and key else None
     app.state.knowledge = Knowledge(app.state)
+    app.state.painter = Painter(settings) if (not testing and key and key.get_secret_value().strip()
+        and settings.verified_image_model and settings.image_download_hosts) else None
+    app.include_router(images_router)
     app.include_router(knowledge_router)
     app.include_router(files_router)
     app.include_router(memory_router)

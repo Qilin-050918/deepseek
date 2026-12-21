@@ -12,10 +12,13 @@ class RunInput(BaseModel):
     text: str = Field(min_length=1, max_length=32000)
     models: list[str] = Field(min_length=1, max_length=1)
     effort: str = 'auto'
-    output: Literal['text'] = 'text'
+    output: Literal['text', 'image'] = 'text'
+    image_confirmed: bool = Field(default=False, strict=True)
+    image_size: str | None = Field(default=None, pattern=r'^[1-9][0-9]{1,4}x[1-9][0-9]{1,4}$')
     attachment_ids: list[UUID] = Field(default_factory=list, max_length=10)
     kb_id: UUID | None = None
     confirmed: Literal[True]
+    vision_confirmed: bool = False
 
     @field_validator('text')
     @classmethod
