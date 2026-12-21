@@ -1,0 +1,12 @@
+**
+!Dockerfile
+!pyproject.toml
+!uv.lock
+!models.example.toml
+!alembic.ini
+!alembic/
+!alembic/**/*.py
+!app/
+!app/**/*.py
+!scripts/
+!scripts/*.py
