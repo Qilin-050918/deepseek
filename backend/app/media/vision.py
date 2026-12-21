@@ -66,6 +66,7 @@ class Vision:
 
 
 async def describe(ctx, jobs, rows):
+    from app.files.storage import on_disk
     body = ctx.run.body
     if not rows or not body.get('vision_confirmed') or not body['confirmed']:
         return ''
@@ -75,7 +76,7 @@ async def describe(ctx, jobs, rows):
     for row in rows:
         if row.user_id != ctx.scope.user_id or row.id not in body['attachment_ids'] or row.status != 'ready':
             raise MediaError('图片不可访问')
-        images.append((row.id, await asyncio.to_thread(encode_image, jobs.storage(row).path(row.key))))
+        images.append((row.id, await on_disk(jobs.storage(row), row.key, encode_image)))
     if ctx.cancelled.is_set() or not ctx.budget.reserve('generation'):
         raise MediaError('已取消或超出视觉调用预算')
     result = await cancellable(jobs.state.vision.describe(images, body['text']), ctx.cancelled)

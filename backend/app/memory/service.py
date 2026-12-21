@@ -44,9 +44,14 @@ async def change(db, vectors, scope, text, key=None):
     return {'id': key, 'pending': not done}
 
 
-async def recall(db, vectors, scope, query: str, *, versions=None) -> list[str]:
+async def recall(db, vectors, scope, query: str, *, versions=None, cache=None) -> list[str]:
     try:
-        hits = await asyncio.to_thread(vectors.query, scope.user_id, query)
+        if cache is not None and cache.client is not None:
+            revision = await db.execute(select(Memory.id, Memory.version, Memory.pending).where(
+                Memory.user_id == scope.user_id, Memory.text.is_not(None)))
+            hits = await cache.candidates(vectors, scope.user_id, query, [tuple(r) for r in revision])
+        else:
+            hits = await asyncio.to_thread(vectors.query, scope.user_id, query)
     except Exception:
         return []
     if not hits:
@@ -54,7 +59,8 @@ async def recall(db, vectors, scope, query: str, *, versions=None) -> list[str]:
     # 读取最新提交版本，不重用鉴权时的 MySQL 一致性快照。
     await db.commit()
     rows = await db.scalars(select(Memory).where(Memory.user_id == scope.user_id,
-                            Memory.id.in_([key for key, _ in hits]), Memory.text.is_not(None)))
+                            Memory.id.in_([key for key, _ in hits]), Memory.text.is_not(None))
+                            .execution_options(populate_existing=True))
     valid = {(row.id, row.version): row.text for row in rows}
     if versions is not None:
         versions.update(hit for hit in hits if hit in valid)

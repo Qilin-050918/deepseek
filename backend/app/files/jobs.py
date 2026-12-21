@@ -8,7 +8,8 @@ from sqlalchemy import select, update
 
 from app.files.models import Upload
 from app.media.work import Work, MediaError
-from app.files.storage import Storage
+from app.files.storage import Storage, on_disk
+from app.infra.objects import StorageError
 
 
 def result_key(row):
@@ -18,6 +19,7 @@ def result_key(row):
 class Jobs:
     def __init__(self, state, root):
         self.state = state
+        self.objects = None
         self.store = Storage(root / 'private')
         self.transient = Storage(root / 'temporary')
         self.pool = asyncio.Semaphore(2)
@@ -29,7 +31,13 @@ class Jobs:
         self.pending_paths = set()
 
     def storage(self, row):
-        return self.transient if row.backend == 'temporary' else self.store
+        if row.backend == 'temporary':
+            return self.transient
+        if row.backend == 'local':
+            return self.store
+        if row.backend == 'minio' and self.objects is not None:
+            return self.objects
+        raise StorageError('文件所在的存储服务未配置')
 
     async def recover(self):
         async with self.state.sessions.begin() as db:
@@ -55,8 +63,11 @@ class Jobs:
         async with self.state.sessions.begin() as db:
             rows = await db.scalars(select(Upload).where(Upload.status == 'deleting').with_for_update())
             for row in rows:
-                await self.remove(row)
-                if all(self.store.path(k) not in self.pending_paths for k in (row.key, result_key(row))):
+                try:
+                    await self.remove(row)
+                except StorageError:
+                    continue  # 保留 deleting 行，恢复后幂等重试
+                if row.backend != 'local' or all(self.store.path(k) not in self.pending_paths for k in (row.key, result_key(row))):
                     await db.delete(row)
 
     def close_chat(self, chat_id):
@@ -73,9 +84,15 @@ class Jobs:
                 for part in (row.key, result_key(row)):
                     self.unlink(self.transient.path(part))
 
+    async def discard(self, store, key):
+        if isinstance(store, Storage):
+            self.unlink(store.path(key))
+        else:
+            await store.delete(key)
+
     async def remove(self, row):
         for part in (row.key, result_key(row)):
-            self.unlink(self.storage(row).path(part))
+            await self.discard(self.storage(row), part)
 
     async def expire(self, now):
         async with self.state.sessions.begin() as db:
@@ -149,11 +166,12 @@ class Jobs:
                 return
             work = self.workers[row.id] = Work(self.state.settings)
             work.frame_model = frame_model
-            store = self.storage(row)
+            store = None
             try:
+                store = self.storage(row)
                 if not await self.transition(row, 'queued', 'running'):
                     return
-                result = await asyncio.to_thread(self.parse, store.path(row.key), row.name, work)
+                result = await on_disk(store, row.key, self.parse, row.name, work)
                 if not result or work.cancelled.is_set():
                     raise MediaError('处理已中断，请重试')
                 if work.frames:
@@ -166,9 +184,13 @@ class Jobs:
                 if work.cancelled.is_set():
                     raise MediaError('处理已中断，请重试')
                 if not await self.transition(row, 'running', 'ready'):
-                    self.unlink(store.path(result_key(row)))
+                    await self.discard(store, result_key(row))
             except Exception as exc:
-                self.unlink(store.path(result_key(row)))
+                if store is not None:
+                    try:
+                        await self.discard(store, result_key(row))
+                    except StorageError:
+                        pass
                 message = str(exc) if isinstance(exc, MediaError) else '解析失败，请检查格式、内容和解压限制后重试'
                 await self.transition(row, 'running', 'failed', message)
             finally:

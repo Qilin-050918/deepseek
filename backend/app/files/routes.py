@@ -12,6 +12,7 @@ from app.chat.trash import utcnow
 from app.db import Database
 from app.files.limits import Batch, validate
 from app.files.models import Upload
+from app.files.storage import PrivateFile, on_disk
 
 router = APIRouter(prefix='/api/files', tags=['私有文件'])
 
@@ -64,12 +65,12 @@ async def upload(request: Request, scope: CurrentScope, db: Database,
         for file in form.getlist('files'):
             row = Upload(id=str(uuid4()), user_id=scope.user_id, chat_id=chat, created_at=utcnow(),
                          name=file.filename, key=jobs.store.key(), status='queued', bound=False,
-                         backend='temporary' if temp else 'local')
+                         backend='temporary' if temp else state.settings.write_backend)
             rows.append(row)
             store = jobs.storage(row)
             await store.put(row.key, batch.chunks(file))
             row.size = batch.current
-            await asyncio.to_thread(validate, store.path(row.key), row.name, state.settings)
+            await on_disk(store, row.key, validate, row.name, state.settings)
         if temp:
             if state.temporary.get(scope, chat) is not temp:
                 raise HTTPException(404, '临时会话已关闭')
@@ -107,10 +108,9 @@ async def download(file_id: UUID, request: Request, scope: CurrentScope, db: Dat
         from fastapi.responses import PlainTextResponse
         from app.files.attachments import read_segments
         from app.files.limits import OFFICE
-        from fastapi.responses import FileResponse
         media = {'.wav':'audio/wav', '.mp3':'audio/mpeg', '.m4a':'audio/mp4', '.mp4':'video/mp4', '.mov':'video/quicktime'}
         if mime := media.get(Path(row.name).suffix.lower()):
-            return FileResponse(jobs.storage(row).path(row.key), media_type=mime,
+            return PrivateFile(jobs.storage(row), row.key, media_type=mime,
                 headers={'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff'})
         if Path(row.name).suffix.lower() in (*OFFICE, '.zip'):
             def preview_text():

@@ -97,14 +97,14 @@ async def generate_image(state, scope, run, stop, temporary):
     if stop.is_set():
         return None
     files = state.files
-    store = files.transient if temporary else files.store
-    row = Artwork(id=new_id(), user_id=scope.user_id, run_id=run.id, key=store.key(),
-                  backend='temporary' if temporary else 'local', mime=mime, created_at=utcnow(),
+    row = Artwork(id=new_id(), user_id=scope.user_id, run_id=run.id, key=files.store.key(),
+                  backend='temporary' if temporary else state.settings.write_backend, mime=mime, created_at=utcnow(),
                   model=painter.name, simulated=painter.simulated)
 
     async def blocks():
         yield data
 
+    store = files.storage(row)
     await store.put(row.key, blocks())
     published = False
     try:
@@ -123,4 +123,4 @@ async def generate_image(state, scope, run, stop, temporary):
         return {'image_id': row.id, 'simulated': row.simulated, 'model': row.model}
     finally:
         if not published:
-            files.unlink(store.path(row.key))
+            await files.discard(store, row.key)

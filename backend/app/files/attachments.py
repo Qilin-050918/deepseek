@@ -67,10 +67,11 @@ async def draft_copies(db, jobs, owner, question, chat_id, copies):
         Attachment.version_id == question, Upload.user_id == owner, Upload.status == 'ready').with_for_update())
     for row in originals:
         copy = Upload(id=new_id(), user_id=owner, chat_id=chat_id, name=row.name, size=row.size,
-                      created_at=utcnow(), key=jobs.store.key(), backend='local', status='ready', bound=False)
+                      created_at=utcnow(), key=jobs.store.key(), backend=jobs.state.settings.write_backend, status='ready', bound=False)
         copies.append(copy)
-        await jobs.store.put(copy.key, jobs.store.open(row.key))
-        await jobs.store.put(result_key(copy), jobs.store.open(result_key(row)))
+        source, target = jobs.storage(row), jobs.storage(copy)
+        await target.put(copy.key, source.open(row.key))
+        await target.put(result_key(copy), source.open(result_key(row)))
         db.add(copy)
 
 
@@ -89,8 +90,7 @@ async def collect(db, jobs, owner=None):
 
 
 def read_segments(jobs, row):
-    path = jobs.storage(row).path(result_key(row))
-    with path.open(encoding='utf8') as data:
+    with jobs.storage(row).local_file(result_key(row)) as path, path.open(encoding='utf8') as data:
         return [Segment(*part) for part in json.load(data)]
 
 

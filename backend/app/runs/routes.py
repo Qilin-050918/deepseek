@@ -44,6 +44,7 @@ async def cancel(run_id: UUID, scope: CurrentScope, db: Database, request: Reque
     await stream.record(state.sessions, run.id, 'run.cancelled', {})
     if stop := state.stops.get(run.id):
         stop.set()
+    await state.cache.cancel(run.id)
     await db.refresh(run)
     return await service.snapshot(db, run)
 

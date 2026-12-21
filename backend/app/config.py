@@ -2,6 +2,7 @@
 
 import re
 from pathlib import Path
+from typing import Literal
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -17,7 +18,15 @@ class Settings(BaseSettings):
     test_database_url: SecretStr | None = None
     jwt_secret: SecretStr | None = None
     login_limit: int = 10
+    redis_url: SecretStr | None = None
+    write_backend: Literal['local', 'minio'] = 'local'
+    minio_endpoint: str | None = None
+    minio_access_key: SecretStr | None = None
+    minio_secret_key: SecretStr | None = None
+    minio_bucket: str = 'zhizhou-private'
+    minio_secure: bool = True
     storage_root: Path = Path(__file__).resolve().parents[1] / 'storage'
+    chroma_root: Path = Path(__file__).resolve().parents[1] / 'chroma'
     batch_bytes: int = 100_000_000
     batch_count: int = 10
     file_mb: dict[str, int] = dict(image=10, document=50, code=5, zip=50, audio=50, video=100)

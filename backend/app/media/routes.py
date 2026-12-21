@@ -2,7 +2,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse
+from app.files.storage import PrivateFile
 from sqlalchemy import select
 
 from app.auth.service import CurrentScope
@@ -37,9 +37,6 @@ async def image(image_id: UUID, action: Literal['preview','download'], request: 
         row = await db.get(Artwork, str(image_id))
     if not row or row.user_id != scope.user_id:
         raise HTTPException(404, '图片不存在')
-    path = files.storage(row).path(row.key)
-    if not path.is_file():
-        raise HTTPException(404, '作品原件不可用')
-    return FileResponse(path, media_type=row.mime, filename=f"{row.id}.{row.mime.split('/')[1]}",
+    return PrivateFile(files.storage(row), row.key, media_type=row.mime, filename=f"{row.id}.{row.mime.split('/')[1]}",
         content_disposition_type='inline' if action == 'preview' else 'attachment',
         headers={'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff'})

@@ -85,6 +85,25 @@ async def recover(sessions):
         await record(sessions, run_id, 'run.failed', {'status': 'interrupted', 'message': '服务重启，生成已中断，请手动重试'})
 
 
+async def stopped(state, run_id):
+    # 仅接受已获授权的取消请求写入的信号；没有信号也要检查最终的 SQL 状态。
+    if await state.cache.cancelled(run_id):
+        return True
+    async with state.sessions() as db:
+        return await db.scalar(select(Run.status).where(Run.id == run_id)) != 'running'
+
+
+async def watch_stop(state, run_id, stop):
+    from sqlalchemy.exc import SQLAlchemyError
+    while not stop.is_set():
+        await asyncio.sleep(0.25)
+        try:
+            if await stopped(state, run_id):
+                stop.set()
+        except SQLAlchemyError:
+            stop.set()  # 无法复核时不继续调用外部服务
+
+
 class RunResponse(StreamingResponse):
     """将 ASGI 断线与数据库事务隔离，结束响应前等待生产者落盘。"""
     def __init__(self, state, scope: Scope, run: Run, temporary=None):
@@ -100,10 +119,16 @@ class RunResponse(StreamingResponse):
             yield f'data: {event.model_dump_json()}\n\n'
 
     async def produce(self):
+        watcher = None
+        if self.temporary is None and self.state.cache.client is not None:
+            watcher = asyncio.create_task(watch_stop(self.state, self.run.id, self.stop))
         try:
             async for event in events(self.state, self.owner, self.run, self.stop, self.temporary):
                 self.queue.put_nowait(event)
         finally:
+            if watcher:
+                watcher.cancel()
+                await asyncio.gather(watcher, return_exceptions=True)
             self.state.stops.pop(self.run.id, None)
             self.queue.put_nowait(None)
 
@@ -218,6 +243,9 @@ async def events(state, scope: Scope, run: Run, stop: asyncio.Event, temporary=N
         contexts = [TaskContext(scope, chat, run, cid, Budget(), stop, provider, choice, messages, state.search,
                                 temporary=temporary is not None, sessions=None if temporary else sessions, version_ids=versions)
                     for cid,choice in zip(ids,routes,strict=True)]
+        if not temporary and state.cache.client is not None:
+            for side in contexts:
+                side.check_stop = lambda: stopped(state, run.id)
         ctx = contexts[0]
         if chat.kb_id and (chat.mode == 'multi' or any(r.use_tools for r in routes)):
             from app.kb.retrieve import current, retrieve, valid_sources
@@ -232,7 +260,7 @@ async def events(state, scope: Scope, run: Run, stop: asyncio.Event, temporary=N
             if enabled:
                 async def read_memory(query, versions=None):
                     async with sessions() as db:
-                        return await recall(db, state.vectors, scope, query, versions=versions)
+                        return await recall(db, state.vectors, scope, query, versions=versions, cache=state.cache)
                 for side in contexts:
                     side.recall = read_memory
         aliases = {r.alias for r in routes}

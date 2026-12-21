@@ -1,0 +1,45 @@
+# 仅供两个 Compose 入口复用；不直接暴露端口，不共享既有卷。
+services:
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: ${ZZ_ROOT:?run init_env.py}
+      MYSQL_DATABASE: zhizhou_stack
+      MYSQL_USER: zz_app
+      MYSQL_PASSWORD: ${ZZ_DB:?run init_env.py}
+    volumes:
+      - mysql:/var/lib/mysql
+    healthcheck:
+      test: [CMD-SHELL, 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u zz_app zhizhou_stack -e "SELECT 1" >/dev/null']
+      interval: 4s
+      timeout: 4s
+      retries: 30
+  redis:
+    image: redis:7-alpine
+    environment:
+      REDISCLI_AUTH: ${ZZ_REDIS:?run init_env.py}
+    command: [sh, -ec, 'exec redis-server --requirepass "$$REDISCLI_AUTH" --appendonly yes']
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: [CMD-SHELL, 'redis-cli ping | grep -qx PONG']
+      interval: 4s
+      timeout: 3s
+      retries: 20
+  minio:
+    # 归档版仅用于本地演练，禁止公网部署。关闭控制台，只开放私有 S3 接口。
+    image: bitnamilegacy/minio@sha256:451fe6858cb770cc9d0e77ba811ce287420f781c7c1b806a386f6896471a349c
+    entrypoint: [/opt/bitnami/minio/bin/minio]
+    command: [server, /bitnami/minio/data, --address, ':9000']
+    environment:
+      MINIO_ROOT_USER: ${ZZ_ACCESS:?run init_env.py}
+      MINIO_ROOT_PASSWORD: ${ZZ_OBJECT:?run init_env.py}
+      MINIO_BROWSER: 'off'
+      MINIO_UPDATE: 'off'
+    volumes:
+      - objects:/bitnami/minio/data
+    healthcheck:
+      test: [CMD, curl, -fsS, http://127.0.0.1:9000/minio/health/ready]
+      interval: 4s
+      timeout: 3s
+      retries: 20
