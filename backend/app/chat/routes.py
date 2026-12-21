@@ -33,8 +33,11 @@ async def batch_remove(data: catalog.Batch, scope: CurrentScope, db: Database):
 
 
 @router.post('/empty')
-async def clear_trash(data: catalog.Empty, scope: CurrentScope, db: Database):
-    return await catalog.empty(db, scope)
+async def clear_trash(data: catalog.Empty, scope: CurrentScope, db: Database, request: Request):
+    from app.files.attachments import collect
+    result = await catalog.empty(db, scope)
+    await collect(db, request.app.state.files, scope.user_id)
+    return result
 
 
 @router.post('/{chat_id}/update')
@@ -67,8 +70,8 @@ async def history(chat_id: UUID, scope: CurrentScope, db: Database):
 
 
 @router.post('/{chat_id}/fork', status_code=201)
-async def fork(chat_id: UUID, data: Fork, scope: CurrentScope, db: Database):
-    return await branches.fork(db, scope, str(chat_id), data)
+async def fork(chat_id: UUID, data: Fork, scope: CurrentScope, db: Database, request: Request):
+    return await branches.fork(db, scope, str(chat_id), data, request.app.state.files)
 
 
 @router.post('/{chat_id}/select')
@@ -77,8 +80,12 @@ async def select_version(chat_id: UUID, data: Selection, scope: CurrentScope, db
 
 
 @router.post('/{chat_id}/remove-path')
-async def remove_path(chat_id: UUID, data: Removal, scope: CurrentScope, db: Database):
-    return await branches.remove_path(db, scope, str(chat_id), data)
+async def remove_path(chat_id: UUID, data: Removal, scope: CurrentScope, db: Database, request: Request):
+    from app.files.attachments import collect
+    result = await branches.remove_path(db, scope, str(chat_id), data)
+    if data.expected is not None:
+        await collect(db, request.app.state.files, scope.user_id)
+    return result
 
 
 @router.post('/{chat_id}/trash')

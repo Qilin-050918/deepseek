@@ -5,6 +5,12 @@ from time import monotonic
 from contextlib import asynccontextmanager
 
 from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from app.kb.index import Knowledge
+from app.kb.routes import router as knowledge_router
+from app.files.jobs import Jobs
+from app.files.routes import router as files_router
 
 from app.memory.ephemeral import TemporaryStore
 from app.memory.routes import router as memory_router
@@ -52,16 +58,38 @@ def create_app(*, testing: bool = False) -> FastAPI:
             if ready:
                 await recover(app.state.sessions)
 
+            scratch = TemporaryDirectory() if testing else None
+            files = app.state.files = Jobs(app.state, Path(scratch.name) if scratch else settings.storage_root)
+            app.state.temporary.cleanup = files.close_chat
+            async with engine.connect() as conn:
+                has_files = await conn.run_sync(lambda sync: inspect(sync).has_table('uploads'))
+                has_kb = await conn.run_sync(lambda sync: inspect(sync).has_table('kb_documents'))
+            if has_kb:
+                await app.state.knowledge.recover()
+            if has_files:
+                await files.recover()
+
             async def expire_idle():
                 while True:
                     await asyncio.sleep(30)
                     app.state.temporary.expire(monotonic())
+                    if files.pending_paths:
+                        try:
+                            await files.retry_removals()
+                        except SQLAlchemyError:
+                            pass
 
             async def purge_trash():
                 while True:
                     try:
                         async with app.state.sessions() as db:
                             await purge_due(db, utcnow(), None)
+                        if has_kb:
+                            await app.state.knowledge.cleanup()
+                            from app.files.attachments import collect
+                            async with app.state.sessions() as db:
+                                await collect(db, files)
+                            await files.expire(utcnow())
                     except SQLAlchemyError:
                         # 暂时断连时下一轮继续，不影响临时会话清理。
                         pass
@@ -81,6 +109,9 @@ def create_app(*, testing: bool = False) -> FastAPI:
                 await asyncio.gather(*cleaners, return_exceptions=True)
                 for chat in list(app.state.temporary.chats.values()):
                     app.state.temporary.close(chat.scope)
+                await asyncio.gather(*files.tasks.values(), return_exceptions=True)
+                if scratch:
+                    scratch.cleanup()
         finally:
             await engine.dispose()
 
@@ -97,6 +128,9 @@ def create_app(*, testing: bool = False) -> FastAPI:
         not testing and key and key.get_secret_value().strip()
     ))
     app.state.vectors = Vectors(None if testing else Path(__file__).resolve().parents[1] / 'chroma')
+    app.state.knowledge = Knowledge(app.state)
+    app.include_router(knowledge_router)
+    app.include_router(files_router)
     app.include_router(memory_router)
     app.include_router(models_router)
     app.include_router(auth_router)

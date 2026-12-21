@@ -30,3 +30,6 @@ class TaskContext:
     warning: str = ''
     version_ids: list[str] = field(default_factory=list)
     recall: Callable[[str], Awaitable[list[str]]] | None = None
+    retrieve: Callable | None = None
+    documents: list = field(default_factory=list)
+    valid_sources: Callable[[], Awaitable[bool]] | None = None

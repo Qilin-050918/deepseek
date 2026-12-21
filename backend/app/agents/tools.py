@@ -19,12 +19,32 @@ def allowed(ctx: TaskContext) -> list[BaseTool]:
         return json.dumps([{'id': i, 'title': source.title, 'content': source.content}
                            for i, source in enumerate(results, start)], ensure_ascii=False)
 
+    result = [search]
+    if ctx.retrieve is not None:
+        @tool('search_knowledge')
+        async def knowledge(query: str) -> str:
+            """用户提及讲义、文件或所选知识库时检索原文。只传检索词，不指定用户或库。"""
+            from app.agents.search import SearchFailure
+            try:
+                hits = await ctx.retrieve(query)
+            except Exception:
+                raise SearchFailure('知识库暂时不可用，无法核实资料。') from None
+            if not hits:
+                raise SearchFailure('在所选知识库中未找到匹配资料。')
+            items = []
+            for hit in hits:
+                if hit not in ctx.documents:
+                    ctx.documents.append(hit)
+                items.append(dict(id=ctx.documents.index(hit) + 1, title=hit.title, locator=hit.locator, text=hit.text))
+            return '引用原文时使用 [资料 N]：' + json.dumps(items, ensure_ascii=False)
+        result.append(knowledge)
+
     if ctx.temporary or ctx.recall is None:
-        return [search]
+        return result
 
     @tool('recall_memory')
     async def memory(query: str) -> str:
         """用户询问已保存的偏好时，按关键词只读检索其本人的长期记忆。不可用于写入。"""
         return json.dumps(await ctx.recall(query[:1000]), ensure_ascii=False)
 
-    return [search, memory]
+    return [*result, memory]

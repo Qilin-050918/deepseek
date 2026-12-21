@@ -68,10 +68,10 @@ async def history(db, scope, chat_id):
         item = await snapshot(db, run)
         item.update(question_id=answer.parent_id, versions=sorted(versions[answer.parent_id]))
         turns.append(item)
-    return {'id': chat.id, 'head_id': chat.head_id, 'turns': turns, 'model_alias': chat.model_alias}
+    return {'id': chat.id, 'head_id': chat.head_id, 'turns': turns, 'model_alias': chat.model_alias, 'kb_id': chat.kb_id}
 
 
-async def fork(db, scope, chat_id, data):
+async def fork(db, scope, chat_id, data, jobs):
     original = await owned(db, scope, chat_id, lock=True)
     nodes = await tree(db, original)
     path = chain(nodes, original.head_id)
@@ -89,7 +89,11 @@ async def fork(db, scope, chat_id, data):
         source = await snapshot(db, await db.get(Run, message.run_id))
         payload = dict(source['input'], request_id=new_id(), parent_id=copy.head_id, text=question.text)
         payload.pop('regenerate_id', None)
+        from app.files.models import Attachment
+        keys = list(await db.scalars(select(Attachment.file_id).where(Attachment.version_id == question.id)))
+        payload['attachment_ids'] = keys
         run, reply, candidate = await add_turn(db, copy, payload, source['effort'])
+        db.add_all(Attachment(file_id=key, version_id=reply.parent_id) for key in keys)
         run.status = reply.status = 'completed'
         reply.text, copy.head_id = answer.text, reply.id
         # 复制可见出处，不复制模型状态、后继轮次或原会话执行过程。
@@ -99,8 +103,20 @@ async def fork(db, scope, chat_id, data):
                 db.add(Citation(candidate_id=candidate.id, source=event['data']))
                 db.add(RunEvent(run_id=run.id, candidate_id=candidate.id, seq=run.seq,
                                 type='citation', data=event['data']))
-    await db.commit()
-    return Chat.model_validate(copy)
+    drafts = []
+    try:
+        if data.edit:
+            from app.files.attachments import draft_copies
+            await draft_copies(db, jobs, scope.user_id, at, copy.id, drafts)
+        await db.commit()
+    except BaseException:
+        for row in drafts:
+            await jobs.remove(row)
+        raise
+    result = Chat.model_validate(copy).model_dump()
+    if data.edit:
+        result['draft_files'] = [{'id': row.id, 'name': row.name} for row in drafts]
+    return result
 
 
 async def select_version(db, scope, chat_id, version_id):

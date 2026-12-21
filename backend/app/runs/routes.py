@@ -53,7 +53,16 @@ async def send(chat_id: UUID, body: RunInput, scope: CurrentScope, db: Database,
     state = request.app.state
     if item := state.temporary.get(scope, str(chat_id)):
         await db.commit()
+        from app.files.attachments import check_temporary
+        from app.kb.routes import check_ready
+        check_temporary(state.files, item, body.attachment_ids)
+        key = (str(body.kb_id) if body.kb_id else None) if 'kb_id' in body.model_fields_set else item.chat.kb_id
+        await check_ready(db, scope, key)
+        if state.temporary.get(scope, str(chat_id)) is not item:
+            raise HTTPException(404, '临时会话已关闭')
         run, existing = item.begin(body, state.catalog)
+        if not existing:
+            item.chat.kb_id = key
         if existing:
             return public(item, run.id)
         return stream.RunResponse(state, scope, run, item)

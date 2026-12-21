@@ -17,6 +17,15 @@ class Settings(BaseSettings):
     test_database_url: SecretStr | None = None
     jwt_secret: SecretStr | None = None
     login_limit: int = 10
+    storage_root: Path = Path(__file__).resolve().parents[1] / 'storage'
+    batch_bytes: int = 100_000_000
+    batch_count: int = 10
+    file_mb: dict[str, int] = dict(image=10, document=50, code=5, zip=50, audio=50, video=100)
+    max_pixels: int = 40_000_000
+    media_seconds: int = 900
+    archive_count: int = 100
+    archive_bytes: int = 200_000_000
+    knowledge_bytes: int = 1_000_000_000
     cookie_secure: bool = False
     frontend_origin: str = 'http://127.0.0.1:5173'
     siliconflow_api_key: SecretStr | None = None

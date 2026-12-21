@@ -99,11 +99,13 @@ class TemporaryStore:
                 for run_id in item.runs:
                     if stop := self.stops.get(run_id):
                         stop.set()
+                if cleanup := getattr(self, 'cleanup', None):
+                    cleanup(key)
                 item.history.clear()
                 item.runs.clear()
                 del self.chats[key]
 
     def expire(self, now):
         for key, item in list(self.chats.items()):
-            if now - item.touched >= 1800:
+            if now >= item.touched + 1800:
                 self.close(item.scope, key)

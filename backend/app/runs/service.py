@@ -75,6 +75,10 @@ async def begin(db: AsyncSession, scope: Scope, chat_id: str, body: RunInput,
         raise HTTPException(422, str(exc)) from None
     if payload['parent_id'] != chat.head_id:
         raise HTTPException(409, '会话已更新，请刷新后重试')
+    if 'kb_id' in body.model_fields_set:
+        from app.kb.routes import check_ready
+        await check_ready(db, scope, payload['kb_id'])
+        chat.kb_id = payload['kb_id']
     prompt = None
     if body.regenerate_id:
         if str(body.regenerate_id) != chat.head_id:
@@ -83,7 +87,9 @@ async def begin(db: AsyncSession, scope: Scope, chat_id: str, body: RunInput,
         prompt = await db.get(MessageVersion, previous.parent_id)
         if not prompt or prompt.text != body.text:
             raise HTTPException(409, '重答不能修改原问题')
-    run, _, _ = await add_turn(db, chat, payload, route.effort, prompt)
+    from app.files.attachments import bind
+    run, reply, _ = await add_turn(db, chat, payload, route.effort, prompt)
+    await bind(db, chat, reply.parent_id, payload['attachment_ids'], prompt is not None)
     await db.commit()
     return run, True
 
