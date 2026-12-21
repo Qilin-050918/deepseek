@@ -381,10 +381,10 @@
 
 **接口：** T08 共享工具、T17、T20 → `roles.py:run_task(ctx: TaskContext, task: Task) -> TaskResult`；`Task(id,role,depends_on,instruction)`、`TaskResult(id,status,text,sources)`；`supervisor.py:run_multi(ctx: TaskContext, body: RunInput) -> AsyncIterator[Event]` 与 `run_single` 同形。
 
-- [ ] 写 `test_roles`：`assert roles=={'chat','search','rag','image','code','document'}`、`assert 'generate_image' not in code_tools`、`assert simple.delegations==0`；`fixed_mode`：`expect(defaultMode).toBe('single')`、`expect(canSwitchInPlace).toBe(false)`。
-- [ ] 运行 `P(roles)`、`V(mode)`，预期仅有单图。
-- [ ] 建六个独立子图：问答写作、检索网页、库内查证、受控绘图、代码静态分析、资料与媒体理解。主管校验任务 ID、依赖和角色白名单，能直答或拆分再汇总。只下发必要资料，不复制所有工具。运行入口按会话模式路由，显式新建或分支选图。
-- [ ] 绿灯 `P(roles)`、`V(mode)`；逐角色使用样例任务验证工具授权和结果出处。
+- [x] 写 `test_roles`：`assert roles=={'chat','search','rag','image','code','document'}`、`assert 'generate_image' not in code_tools`、`assert simple.delegations==0`；`fixed_mode`：`expect(defaultMode).toBe('single')`、`expect(canSwitchInPlace).toBe(false)`。
+- [x] 运行 `P(roles)`、`V(mode)`，预期仅有单图。
+- [x] 建六个独立子图：问答写作、检索网页、库内查证、受控绘图、代码静态分析、资料与媒体理解。主管校验任务 ID、依赖和角色白名单，能直答或拆分再汇总。只下发必要资料，不复制所有工具。运行入口按会话模式路由，显式新建或分支选图。
+- [x] 绿灯 `P(roles)`、`V(mode)`；逐角色使用样例任务验证工具授权和结果出处。
 
 ### T26 · 受限并行、部分失败与对照
 
@@ -392,10 +392,12 @@
 
 **接口：** T25 → `schedule.py:execute(ctx: TaskContext, tasks: list[Task]) -> dict[str,TaskResult]`。
 
-- [ ] 写 `test_parallel_budget`：`assert peak_readers==2 and write_overlap==0`、`assert starts['summary']>=ends['search']`、`assert tools<=6 and generations<=12`、`assert running_after_cancel==0`；`nested_trace`：`expect(shownTaskIds).toEqual(['docs','search','summary'])`。
-- [ ] 运行 `P(schedule)`、`V(subgraphs)`，预期没有并发或依赖校验。
-- [ ] 拒绝循环依赖及未知 ID，按依赖层并发最多两个只读子任务；写入串行，按 ID 合并而非完成顺序。失败仅跳过依赖它的必需步骤，保留独立结果，取消时清理在途子任务。面板按父任务展示耗时、引用及预算。
-- [ ] 绿灯 `P(schedule)`、`V(subgraphs)`。阶段门 09：在两个新会话以相同讲义、问题和模型分别演示单图、多图；比较节点、来源、耗时和实际报告用量，不承诺多图必然更优。
+- [x] 写 `test_parallel_budget`：`assert peak_readers==2 and write_overlap==0`、`assert starts['summary']>=ends['search']`、`assert tools<=6 and generations<=12`、`assert running_after_cancel==0`；`nested_trace`：`expect(shownTaskIds).toEqual(['docs','search','summary'])`。
+- [x] 运行 `P(schedule)`、`V(subgraphs)`，预期没有并发或依赖校验。
+- [x] 拒绝循环依赖及未知 ID，按依赖层并发最多两个只读子任务；写入串行，按 ID 合并而非完成顺序。失败仅跳过依赖它的必需步骤，保留独立结果，取消时清理在途子任务。面板按父任务展示耗时、引用及预算。
+- [x] 绿灯 `P(schedule)`、`V(subgraphs)`。阶段门 09：在两个新会话以相同讲义、问题和模型分别演示单图、多图；比较节点、来源、耗时和实际报告用量，不承诺多图必然更优。
+
+**2026-12-21 阶段 09 本机验收：20/20。** 后端 286/286、前端 91/91，类型检查、构建和 `0011_preferences` 隔离库结构检查通过。Chrome 以同一讲义、问题和离线模型验证单图/多图、搜索超时、刷新与分支。主管和子图按候选共享 6 次工具与 12 次生成上限，失效资料及记忆按依赖复核。未调用真实付费模型或搜索服务。详见[第九课](../../learning/09.md)。
 
 ## 阶段 10 · Redis、对象存储和部署
 

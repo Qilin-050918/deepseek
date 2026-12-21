@@ -16,7 +16,7 @@ import Knowledge from '../library/Knowledge.vue'
 const kb = ref('')
 import { useSession } from '../auth/session'
 import Sidebar from './Sidebar.vue'
-import { restoreLast, type History } from './catalog'
+import { restoreLast, type History, type Mode } from './catalog'
 import { compareReady, canContinue, sideTurn, type Drawing, type Turn } from '../runs/types'
 import Paint from '../library/Paint.vue'
 
@@ -25,6 +25,8 @@ const painting = ref<{ prompt: string; chat: string; temporary: boolean } | null
 const memoriesOpen = ref(false)
 const sidebar = ref<InstanceType<typeof Sidebar>>()
 const models = ref<ModelInfo[]>([])
+const nextMode = ref<Mode>('single')
+const currentMode = ref<Mode>('single')
 const bound = ref('')
 const boundEffort = ref<Effort>()
 const resetKey = ref(0)
@@ -108,6 +110,8 @@ const draft = ref('')
 const input = ref<InstanceType<typeof Composer>>()
 const runs = useRuns(session.user!.id)
 watch(() => runs.current, () => { detail.value = undefined }, { flush:'sync' })
+const activeMode = computed(() => runs.chatId ? currentMode.value : nextMode.value)
+watch(nextMode, () => { if (!runs.chatId) resetConsent() })
 const started = computed(() => runs.turns.length > 0)
 const unlocked = computed(() => canContinue(runs.current))
 const ready = computed(() => unlocked.value && (!second.value || (secondPreview.value?.answer === second.value &&
@@ -137,6 +141,7 @@ function display(data: History) {
     resetKey.value++
     draft.value = ''
   }
+  currentMode.value = data.mode ?? 'single'
   runs.loadHistory(data.id, data.turns, data.head_id)
   bound.value = data.model_alias ?? ''
   boundEffort.value = data.effort ?? undefined
@@ -201,10 +206,10 @@ async function navigate(action: () => Promise<void>) {
 function openChat(id: string) {
   return navigate(async () => display(await load(id)))
 }
-function fork(turn: Turn, edit: boolean) {
+function fork(turn: Turn, edit: boolean, mode: Mode) {
   return navigate(async () => {
     const result = await post<{ id: string; draft_files?: { id: string; name: string }[] }>(`/conversations/${runs.chatId}/fork`, {
-      at_id: edit ? turn.question_id : turn.head_id, edit,
+      at_id: edit ? turn.question_id : turn.head_id, edit, mode,
     }, owner)
     display(await load(result.id))
     if (edit) {
@@ -278,8 +283,9 @@ async function send(retry = false, regenerate = false, ids: string[] = [], visio
   error.value = ''
   try {
     if (!runs.chatId) {
-      await session.createChat()
+      await session.createChat(nextMode.value)
       runs.selectChat(session.chats[0].id)
+      currentMode.value = nextMode.value
     }
     // 创建会话期间切换了选项时，必须重新确认。
     if (chosen !== selection.value || !preview.value || (retry && second.value)) return
@@ -322,8 +328,9 @@ async function draw(payload: Drawing) {
   error.value = ''
   try {
     if (!runs.chatId) {
-      await session.createChat()
+      await session.createChat(nextMode.value)
       runs.selectChat(session.chats[0].id)
+      currentMode.value = nextMode.value
     }
     await runs.send(runs.chatId, { ...payload, request_id: crypto.randomUUID(), parent_id: runs.headId,
       effort: 'auto', confirmed: true })
@@ -344,7 +351,8 @@ async function toggleTemporary() {
       await post(`/conversations/${runs.chatId}/close`, undefined, session.user!.id)
       runs.selectChat('')
     } else {
-      const chat = await post<{ id: string }>('/conversations', { temporary: true }, session.user!.id)
+      const chat = await post<{ id: string }>('/conversations', { temporary: true, mode: nextMode.value }, session.user!.id)
+      currentMode.value = nextMode.value
       runs.selectChat(chat.id, true)
     }
     resetKey.value++
@@ -366,8 +374,9 @@ async function newChat() {
   pending.value = true
   error.value = ''
   try {
-    await session.createChat()
+    await session.createChat(nextMode.value)
     runs.selectChat(session.chats[0].id)
+    currentMode.value = nextMode.value
     localStorage.setItem(lastKey, runs.chatId)
     resetKey.value++
     boundEffort.value = undefined
@@ -414,6 +423,11 @@ async function logout() {
       <div class="brand">
         <svg aria-hidden="true"><use href="#boat" /></svg>知舟
       </div>
+      <label class="mode-choice">新会话模式
+        <select v-model="nextMode" aria-label="新会话模式" :disabled="pending || runs.busy || runs.temporary">
+          <option value="single">单智能体</option><option value="multi">多智能体</option>
+        </select>
+      </label>
       <button class="new-chat" aria-label="新建对话" :disabled="pending" @click="newChat">
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" /></svg>
         新建对话
@@ -431,7 +445,7 @@ async function logout() {
             <rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9 4v16" />
           </svg>
         </button>
-        <strong>{{ runs.temporary ? '临时对话' : '新对话' }}</strong>
+        <strong aria-label="当前模式">{{ activeMode === 'multi' ? '多智能体' : '单智能体' }}</strong>
         <button :disabled="pending" :aria-label="runs.temporary ? '关闭临时对话' : '临时对话'" @click="toggleTemporary">
           {{ runs.temporary ? '关闭临时对话' : '临时对话' }}
         </button>
@@ -461,7 +475,7 @@ async function logout() {
         {{ error || runs.error }}
         <button v-if="runs.error" aria-label="重新查询" @click="runs.restore()">重新查询</button>
       </div>
-      <Transcript :auto-scroll="prefs.auto_scroll" :key="runs.chatId" :user-id="owner" :chat-id="runs.chatId" @details="details" @resume="send(true,false,[],false,true)"
+      <Transcript :mode="activeMode" :auto-scroll="prefs.auto_scroll" :key="runs.chatId" :user-id="owner" :chat-id="runs.chatId" @details="details" @resume="send(true,false,[],false,true)"
                   v-if="started" :turns="runs.turns" :can-retry="ready && !second" @adopt="adopt" :busy="pending || runs.busy"
                   :temporary="runs.temporary" @retry="send(true)" @regenerate="send(true, true)"
                   @paint="openPaint" @fork="fork" @select="selectVersion" @remove="removePath" />
@@ -493,18 +507,20 @@ async function logout() {
           <ModelPicker :bound="bound" :bound-effort="boundEffort" :reset-key="resetKey" :default-model="prefs.default_model" :default-effort="prefs.effort" @loaded="models = $event" @change="selectModel" />
         </Composer>
         <div class="model-note">
-          <label v-if="second && secondPreview"><input type="checkbox" v-model="accepted">确认本轮两路调用，分别计费（{{ secondPreview.answer }}<template> · 决策 {{ secondPreview.router }}</template>）</label>
+          <label v-if="second && secondPreview"><input type="checkbox" v-model="accepted">确认本轮两路调用，分别计费（{{ secondPreview.answer }}<template v-if="activeMode === 'single'"> · 决策 {{ secondPreview.router }}</template>）</label>
           <span id="draft-note">{{ preview ? (prefs.shortcut==='enter' ? 'Enter 发送 · Shift + Enter 换行' : 'Ctrl + Enter 发送') : selection ? '发送前请先确认调用说明' : '当前仅可编辑草稿，暂不发送消息' }}</span>
           <button type="button" aria-controls="model-notice" :aria-expanded="noticeOpen"
                   :disabled="checkingModel" @click="noticeOpen = !noticeOpen">调用说明</button>
           <span v-if="preview" role="status">
             回答：{{ preview.answer }}
-            <template v-if="preview.alternate_router"> · 自动档工具决策：{{ preview.router }} 或 {{ preview.alternate_router }}</template>
+            <template v-if="activeMode === 'multi'"> · 同一模型负责规划与专项生成</template>
+            <template v-else-if="preview.alternate_router"> · 自动档工具决策：{{ preview.router }} 或 {{ preview.alternate_router }}</template>
             <template v-else-if="preview.router !== preview.answer"> · 工具决策：{{ preview.router }}</template>
           </span>
         </div>
         <div v-if="noticeOpen" id="model-notice">
           <strong>外部模型调用说明</strong>
+          <p v-if="activeMode === 'multi'">主管可拆分任务并调用专项智能体，同一候选共用 6 次工具与 12 次生成上限，可能产生多次费用。绘图仍须单独确认。</p>
           <p v-if="second">对比将把相同上下文交给两个模型，每路独立调用、独立计费。仅支持文本回答。</p>
           <p>实际发送消息时，后端会将问题和必要的对话上下文发给硅基流动，可能按模型和用量产生费用。请勿输入密码、密钥或其他敏感信息。</p>
           <p>普通对话可按需读取你主动保存的记忆，相关内容会随上下文发给模型。记忆索引在本机计算，临时对话不读写长期记忆。</p>
@@ -529,6 +545,8 @@ async function logout() {
 </template>
 
 <style scoped lang="scss">
+.mode-choice { display:flex; align-items:center; justify-content:space-between; gap:5px; margin:0 0 10px; font-size:13px; color:var(--muted) }
+.mode-choice select { border:1px solid var(--line); padding:6px; color:var(--ink); background:var(--surface); border-radius:8px; font:inherit }
 .bottom { width: min(var(--width), 92%); margin: 0 auto 20px; max-height: 64vh; overflow-y: auto; padding: 6px; }
 .model-note {
   margin-top: 10px;

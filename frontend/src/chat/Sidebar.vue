@@ -111,7 +111,7 @@ async function download(row: ChatItem, kind: string) {
         <h3>{{ group.label }}</h3>
         <div v-for="row in group.items" :key="row.id" :data-chat="row.id" class="row" :class="{ active: active === row.id }">
           <input v-model="selected" type="checkbox" :value="row.id" :aria-label="`选择${row.title}`" />
-          <button class="title" :disabled="disabled" :title="row.title" @click="emit('open', row.id)">{{ row.favorite ? '★ ' : '' }}{{ row.title }}</button>
+          <button class="title" :disabled="disabled" :title="row.title" @click="emit('open', row.id)">{{ row.favorite ? '★ ' : '' }}{{ row.mode === 'multi' ? '协作 · ' : '' }}{{ row.title }}</button>
           <details>
             <summary aria-label="会话操作">···</summary>
             <fieldset :disabled="disabled">

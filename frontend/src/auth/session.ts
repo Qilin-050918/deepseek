@@ -1,3 +1,4 @@
+import type { Mode } from '../chat/catalog'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { api, post } from '../api'
@@ -18,9 +19,9 @@ export const useSession = defineStore('session', () => {
     clear()
   }
 
-  async function createChat() {
+  async function createChat(mode: Mode = 'single') {
     const owner = user.value
-    const chat = await post<{ id: string }>('/conversations', {}, owner?.id)
+    const chat = await post<{ id: string }>('/conversations', {mode}, owner?.id)
     if (owner && owner === user.value) chats.value.unshift(chat)
   }
 
