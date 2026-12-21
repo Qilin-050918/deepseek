@@ -3,6 +3,7 @@ import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
+from sys import platform
 
 from fastapi import HTTPException
 
@@ -21,7 +22,9 @@ class MediaInfo:
 
 
 def tool(work, name):
-    path = work.settings.media_root / name / (name + '.exe')
+    if name not in ('ffmpeg', 'ffprobe'):
+        raise MediaError('未知媒体工具')
+    path = Path('/usr/bin') / name if platform == 'linux' else work.settings.media_root / name / (name + '.exe')
     if not path.is_file():
         raise MediaError(f'缺少本地 {name}，请安装到 MEDIA_ROOT/{name}/ 后重试')
     return path
