@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import Composer from './Composer.vue'
 import Transcript from './Transcript.vue'
 import TracePanel from '../runs/TracePanel.vue'
@@ -14,7 +14,10 @@ const kb = ref('')
 import { useSession } from '../auth/session'
 import Sidebar from './Sidebar.vue'
 import { restoreLast, type History } from './catalog'
-import type { Turn } from '../runs/types'
+import type { Drawing, Turn } from '../runs/types'
+import Paint from '../library/Paint.vue'
+
+const painting = ref<{ prompt: string; chat: string; temporary: boolean } | null>(null)
 
 const memoriesOpen = ref(false)
 const sidebar = ref<InstanceType<typeof Sidebar>>()
@@ -191,7 +194,7 @@ function bind(id: string, alias: string) {
   if (id === runs.chatId) bound.value = alias
 }
 
-async function send(retry = false, regenerate = false, ids: string[] = []) {
+async function send(retry = false, regenerate = false, ids: string[] = [], vision = false) {
   const text = retry ? runs.current?.input.text : draft.value
   const chosen = selection.value
   if (!ready.value || !text?.trim() || !chosen) return
@@ -211,6 +214,7 @@ async function send(retry = false, regenerate = false, ids: string[] = []) {
       regenerate_id: regenerateId ?? undefined,
       attachment_ids: retry ? runs.current?.input.attachment_ids : ids,
       kb_id: kb.value || null,
+      vision_confirmed: !retry && vision,
       models: [chosen.alias], effort: chosen.effort, confirmed: true,
     })
     if (!retry && runs.current?.id) input.value?.clear()
@@ -224,6 +228,31 @@ async function send(retry = false, regenerate = false, ids: string[] = []) {
   } finally {
     pending.value = false
   }
+}
+
+watch(() => [runs.chatId, runs.temporary], () => { painting.value = null }, { flush: 'sync' })
+function openPaint(text: string) {
+  if (!pending.value && !runs.busy) painting.value = { prompt: text, chat: runs.chatId, temporary: runs.temporary }
+}
+async function draw(payload: Drawing) {
+  if (!painting.value || pending.value || runs.busy || painting.value.chat !== runs.chatId ||
+      painting.value.temporary !== runs.temporary) return
+  painting.value = null
+  pending.value = true
+  error.value = ''
+  try {
+    if (!runs.chatId) {
+      await session.createChat()
+      runs.selectChat(session.chats[0].id)
+    }
+    await runs.send(runs.chatId, { ...payload, request_id: crypto.randomUUID(), parent_id: runs.headId,
+      effort: 'auto', confirmed: true })
+    if (runs.current?.id && !runs.temporary) {
+      localStorage.setItem(lastKey, runs.chatId)
+      await sidebar.value?.reload()
+    }
+  } catch (cause) { error.value = errorMessage(cause) }
+  finally { pending.value = false }
 }
 
 async function toggleTemporary() {
@@ -258,6 +287,7 @@ async function newChat() {
     runs.selectChat(session.chats[0].id)
     localStorage.setItem(lastKey, runs.chatId)
     bound.value = kb.value = ''
+    kb.value = ''
     draft.value = ''
     input.value?.focus()
     await sidebar.value?.reload()
@@ -294,7 +324,7 @@ async function logout() {
         <path fill="none" stroke="#4485ff" stroke-width="3" stroke-linecap="round" d="M13 57q9-3 19 0t19 0" />
       </symbol>
     </svg>
-    <aside v-if="historyOpen" id="history" aria-label="历史会话">
+    <aside :inert="!!painting" v-if="historyOpen" id="history" aria-label="历史会话">
       <div class="brand">
         <svg aria-hidden="true"><use href="#boat" /></svg>知舟
       </div>
@@ -302,11 +332,12 @@ async function logout() {
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" /></svg>
         新建对话
       </button>
+      <button aria-label="AI 绘画" :disabled="pending || runs.busy" @click="openPaint('')">AI 绘画</button>
       <button v-if="!runs.temporary" aria-label="长期记忆" @click="memoriesOpen = true">长期记忆</button>
       <Sidebar v-if="!runs.temporary" ref="sidebar" :user-id="owner" :active="runs.chatId" :models="models"
                :disabled="pending || runs.busy" @open="openChat" @removed="removed" @bind="bind" />
     </aside>
-    <main>
+    <main :inert="!!painting">
       <header>
         <button aria-label="切换历史栏" title="切换历史栏" aria-controls="history"
                 :aria-expanded="historyOpen" @click="historyOpen = !historyOpen">
@@ -344,7 +375,7 @@ async function logout() {
       </div>
       <Transcript v-if="started" :turns="runs.turns" :can-retry="ready" :busy="pending || runs.busy"
                   :temporary="runs.temporary" @retry="send(true)" @regenerate="send(true, true)"
-                  @fork="fork" @select="selectVersion" @remove="removePath" />
+                  @paint="openPaint" @fork="fork" @select="selectVersion" @remove="removePath" />
       <section :class="started ? 'bottom' : 'welcome'" :data-position="started ? 'bottom' : 'center'" aria-label="消息输入区">
         <template v-if="!started">
         <svg class="illustration" viewBox="0 0 200 84" aria-hidden="true">
@@ -359,7 +390,8 @@ async function logout() {
         <Composer ref="input" v-model="draft" :ready="ready && !!draft.trim()"
                   :running="runs.current?.status === 'running'" :can-stop="!!runs.current?.id"
                   :stopping="runs.stopping" :user-id="owner" :chat-id="runs.chatId"
-                  @send="send(false, false, $event)" @stop="runs.stop()">
+                  :vision-model="preview?.vision_model" @send="(ids, vision) => send(false, false, ids, vision)" @stop="runs.stop()">
+          <button class="paint-link" aria-label="生图" :disabled="pending || runs.busy" @click="openPaint(draft)">生图</button>
           <Knowledge :key="runs.chatId" v-model="kb" :user-id="owner" :chat-id="runs.chatId"
                      :temporary="runs.temporary" :disabled="pending || runs.busy" />
           <ModelPicker :bound="bound" @loaded="models = $event" @change="selectModel" />
@@ -392,7 +424,9 @@ async function logout() {
       </section>
     </main>
     <Memories v-if="memoriesOpen && session.user && !runs.temporary" :user-id="session.user.id" @close="memoriesOpen = false" />
-    <TracePanel v-if="traceOpen" :turn="runs.current" />
+    <Paint v-if="painting" :user-id="owner" :prompt="painting.prompt" :temporary="painting.temporary"
+           @close="painting = null" @generate="draw" />
+    <TracePanel :inert="!!painting" v-if="traceOpen" :turn="runs.current" />
   </div>
 </template>
 

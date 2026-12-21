@@ -10,6 +10,7 @@ const busy = ref(false)
 const error = ref('')
 const picker = ref<HTMLInputElement>()
 const ids = computed(() => rows.value.filter(row => row.status === 'ready').map(row => row.id))
+const pictures = computed(() => rows.value.filter(row => /\.(png|jpe?g|webp)$/i.test(row.name)).map(row => row.id))
 const blocked = computed(() => busy.value || ids.value.length !== rows.value.length)
 let timer: ReturnType<typeof setTimeout> | undefined
 let closed = false
@@ -39,8 +40,17 @@ async function add(files: FileList | null) {
   if (picker.value) picker.value.value = ''
   busy.value = true
   try {
+    let frameModel: string | undefined
+    const videos = body.getAll('files').filter(item => item instanceof File && /\.(mp4|mov)$/i.test(item.name))
+    if (videos.length) {
+      const { data } = await api.get<{ model?: string }>('/files/frame-model', { headers: { 'X-Workspace-User': props.userId } })
+      if (closed) return
+      if (data.model && window.confirm(`是否将本次 ${videos.length} 个视频的采样画面发给硅基流动 ${data.model}？每个视频最多 12 帧、调用一次，可能计费。取消则只在本机转写、识字和统计颜色。`)) {
+        frameModel = data.model
+      }
+    }
     const { data } = await api.post<{ items: Item[] }>('/files', body, {
-      params: { chat_id: props.chatId || undefined }, timeout: 120000,
+      params: { chat_id: props.chatId || undefined, frame_model: frameModel }, timeout: 120000,
       headers: { ...await requestHeaders(), 'X-Workspace-User': props.userId },
     })
     rows.value.push(...data.items)
@@ -68,7 +78,7 @@ function removeReady(id: string) { rows.value = rows.value.filter(row => row.id 
 function restore(files: { id: string; name: string }[]) {
   rows.value = files.map(file => ({ ...file, status: 'ready' }))
 }
-defineExpose({ paste, ids, blocked, clear, removeReady, restore })
+defineExpose({ paste, ids, pictures, blocked, clear, removeReady, restore })
 </script>
 
 <template>

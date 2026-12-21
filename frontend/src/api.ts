@@ -34,7 +34,7 @@ export interface ModelInfo {
 }
 
 export interface ModelSelection { alias: string; effort: Effort }
-export interface ModelPreview { answer: string; router: string; alternate_router?: string; effort: Effort }
+export interface ModelPreview { vision_model?: string; answer: string; router: string; alternate_router?: string; effort: Effort }
 
 export async function previewModel({ alias, effort }: ModelSelection): Promise<ModelPreview> {
   // 预检只允许传选项，不发送输入框或历史消息。
