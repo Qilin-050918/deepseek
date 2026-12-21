@@ -247,10 +247,10 @@
 
 **接口：** T04 身份 → `storage.py:Storage.put(key: str, data: AsyncIterator[bytes]) -> None`、`open(key: str) -> AsyncIterator[bytes]`、`delete(key: str) -> None`；`jobs.py:enqueue(scope: Scope, file_id: str) -> str`；`/api/files` 上传、状态、下载、取消、重试。
 
-- [ ] 写 `test_batch_limits`：`assert limits_mb=={'image':10,'document':50,'code':5,'zip':50,'audio':50,'video':100}`，逐类验证边界字节允许、加一拒绝；`assert (eleven_items,over_100mb,foreign_download)==(413,413,404)`；`failed_upload`：`expect(retryFileId).toBe(failedFileId)`。
-- [ ] 运行 `P(uploads)`、`V(uploads)`，预期无上传路由。
-- [ ] 加 python-multipart，按实际读取字节、类型、像素和批次限制，随机私有键记录后端类型。受限工作池管理 queued/running/ready/failed/cancelled，注明文件和原因，重启中断可重试。普通未绑定文件 24 小时收回；临时对话独立区跟随 T11 清理。支持多选、粘贴、移除、预览和鉴权下载。
-- [ ] 绿灯 `P(uploads)`、`V(uploads)`，中断上传无可访问残件。
+- [x] 写 `test_batch_limits`：`assert limits_mb=={'image':10,'document':50,'code':5,'zip':50,'audio':50,'video':100}`，逐类验证边界字节允许、加一拒绝；`assert (eleven_items,over_100mb,foreign_download)==(413,413,404)`；`failed_upload`：`expect(retryFileId).toBe(failedFileId)`。
+- [x] 运行 `P(uploads)`、`V(uploads)`，预期无上传路由。
+- [x] 加 python-multipart，按实际读取字节、类型、像素和批次限制，随机私有键记录后端类型。受限工作池管理 queued/running/ready/failed/cancelled，注明文件和原因，重启中断可重试。普通未绑定文件 24 小时收回；临时对话独立区跟随 T11 清理。支持多选、粘贴、移除、预览和鉴权下载。
+- [x] 绿灯 `P(uploads)`、`V(uploads)`，中断上传无可访问残件。
 
 ### T15 · 文档、代码、压缩包与会话附件
 
@@ -258,11 +258,11 @@
 
 **接口：** T14 → `extract.py:extract(data: bytes, name: str) -> list[Segment]`，`Segment(text,locator)`；`attachments.py:for_chat(ctx: TaskContext, query: str) -> list[Segment]`。
 
-- [ ] 写 `test_document_matrix`：`assert all(s.text and s.locator for s in segments)`，逐类验证页、行、段、表或幻灯片；`test_archive_policy`：`assert accepted(100,200_000_000) and not accepted(101,1) and not accepted(1,200_000_001)`；`test_forked_attachment`：`assert reads_after_purge==[False,True]`（原会话、授权副本）。
-- [ ] 运行 `P(extract)`，预期无解析器或缺定位信息。
-- [ ] 分派 pypdf、python-docx、python-pptx、openpyxl 只读缓存值、CSV、TXT/MD、JSON、禁外部实体 XML、安全 YAML、TOML、日志及常见源码。仅静态读取。ZIP 与 Office 内部压缩流限量读取，拒绝越界、绝对路径、链接、加密、嵌套包、超限，保留成员相对路径。为每类拒绝条件加 `pytest.raises(ValueError)`。
-- [ ] 接入 T11 上下文：短文按预算提供，长文按会话分块检索并标注节选。显式分支新增文件引用，永久删除最后引用才删原件及会话索引。附件不自动建个人库。
-- [ ] 绿灯 `P(extract)`；原件不可执行，普通新会话看不到旧附件。
+- [x] 写 `test_document_matrix`：`assert all(s.text and s.locator for s in segments)`，逐类验证页、行、段、表或幻灯片；`test_archive_policy`：`assert accepted(100,200_000_000) and not accepted(101,1) and not accepted(1,200_000_001)`；`test_forked_attachment`：`assert reads_after_purge==[False,True]`（原会话、授权副本）。
+- [x] 运行 `P(extract)`，预期无解析器或缺定位信息。
+- [x] 分派 pypdf、python-docx、python-pptx、openpyxl 只读缓存值、CSV、TXT/MD、JSON、禁外部实体 XML、安全 YAML、TOML、日志及常见源码。仅静态读取。ZIP 与 Office 内部压缩流限量读取，拒绝越界、绝对路径、链接、加密、嵌套包、超限，保留成员相对路径。为每类拒绝条件加 `pytest.raises(ValueError)`。
+- [x] 接入 T11 上下文：短文按预算提供，长文按会话分块检索并标注节选。显式分支新增文件引用，永久删除最后引用才删原件及会话索引。附件不自动建个人库。
+- [x] 绿灯 `P(extract)`；原件不可执行，普通新会话看不到旧附件。
 
 ### T16 · 个人知识库与版本化索引
 
@@ -270,10 +270,10 @@
 
 **接口：** T12 `embed` + T15 `Segment` → `index.py:split(text: str) -> list[str]`、`index_document(scope: Scope, kb_id: str, file_id: str) -> int` 返回版本；`/api/knowledge-bases` 及其文档子资源。
 
-- [ ] 写 `test_chunk_and_quota`：`assert list(map(len, split('文'*1501)))==[800,800,101]`、`assert chunks[0][-100:]==chunks[1][:100]`、`assert over_1gb==413`；`knowledge_status`：`expect(selectableIds).not.toContain(failedId)`。
-- [ ] 运行 `P(index)`、`V(knowledge)`，预期缺索引。
-- [ ] 按用户事务预留原件 1 GB 配额，建立个人库新建、选择、改名、删除与文档状态、失败重试；允许绑定会话。800 字符窗口、步长 700，保持来源。ChromaDB 键含用户、库、文档、版本和嵌入模型，全部成功才激活。模型变更重建后切换，不混用维度。
-- [ ] 绿灯 `P(index)`、`V(knowledge)`，中断时半成品不能用于查询。
+- [x] 写 `test_chunk_and_quota`：`assert list(map(len, split('文'*1501)))==[800,800,101]`、`assert chunks[0][-100:]==chunks[1][:100]`、`assert over_1gb==413`；`knowledge_status`：`expect(selectableIds).not.toContain(failedId)`。
+- [x] 运行 `P(index)`、`V(knowledge)`，预期缺索引。
+- [x] 按用户事务预留原件 1 GB 配额，建立个人库新建、选择、改名、删除与文档状态、失败重试；允许绑定会话。800 字符窗口、步长 700，保持来源。ChromaDB 键含用户、库、文档、版本和嵌入模型，全部成功才激活。模型变更重建后切换，不混用维度。
+- [x] 绿灯 `P(index)`、`V(knowledge)`，中断时半成品不能用于查询。
 
 ### T17 · Agentic RAG 与可信引用
 
@@ -281,10 +281,12 @@
 
 **接口：** T08、T16 → `retrieve.py:retrieve(ctx: TaskContext, query: str) -> list[Source]`，工具内部将链接至 `Segment` 的命中片段提供给回答节点。
 
-- [ ] 写 `test_stale_index`：`assert len(hits)<=5 and all(h.id in current for h in hits)`；模拟失效后删除索引失败，`assert recalled_deleted==[] and cross_user==[]`；`assert unbound_calls==0`。
-- [ ] 运行 `P(retrieve)`，预期未提供选库工具。
-- [ ] 仅绑定本人就绪库时开放检索；向量查询前限定用户和库，查询后复核 MySQL 版本、权限与状态，过滤后可重排取前 5。引文定位源文件和页、行或时间。无匹配明确说明；删除先禁用再清理，失败任务可重试。
-- [ ] 绿灯 `P(retrieve)`。阶段门 06：同一文档先临时问答，再主动建库，在另一会话检索并定位原文；删除后立即不可检索。
+- [x] 写 `test_stale_index`：`assert len(hits)<=5 and all(h.id in current for h in hits)`；模拟失效后删除索引失败，`assert recalled_deleted==[] and cross_user==[]`；`assert unbound_calls==0`。
+- [x] 运行 `P(retrieve)`，预期未提供选库工具。
+- [x] 仅绑定本人就绪库时开放检索；向量查询前限定用户和库，查询后复核 MySQL 版本、权限与状态，过滤后可重排取前 5。引文定位源文件和页、行或时间。无匹配明确说明；删除先禁用再清理，失败任务可重试。
+- [x] 绿灯 `P(retrieve)`。阶段门 06：同一文档先临时问答，再主动建库，在另一会话检索并定位原文；删除后立即不可检索。
+
+**阶段 06 记录：** [逐步清单](2026-12-18-agent-chat-steps.md) 的 39 项本地验收已通过，T17.08 待外部实测授权，不能用离线结果替代。操作与边界见[第六课](../../learning/06.md)。
 
 ## 阶段 07 · 图片、声音与视频
 
