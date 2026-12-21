@@ -39,5 +39,6 @@ async def logout(scope: CurrentScope, db: Database, response: Response, request:
     await db.execute(update(LoginSession).where(LoginSession.id == scope.session_id).values(revoked=True))
     await db.commit()
     request.app.state.temporary.close(scope)
+    await request.app.state.cache.revoke(scope, service.SESSION_SECONDS + 1)
     response.delete_cookie('session')
     response.delete_cookie('csrf')

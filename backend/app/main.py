@@ -2,7 +2,7 @@
 
 import asyncio
 from time import monotonic
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,6 +12,8 @@ from app.media.routes import router as images_router
 from app.kb.index import Knowledge
 from app.kb.routes import router as knowledge_router
 from app.files.jobs import Jobs
+from app.infra.cache import Cache, recovery_owner
+from app.infra.objects import MinioStorage, StorageError
 from app.files.routes import router as files_router
 
 from app.memory.ephemeral import TemporaryStore
@@ -50,26 +52,34 @@ def create_app(*, testing: bool = False) -> FastAPI:
             yield  # 健康检查不依赖数据库
             return
         engine = make_engine(settings, testing=testing)
+        resources = AsyncExitStack()
+        resources.push_async_callback(engine.dispose)
+        resources.push_async_callback(app.state.cache.close)
         try:
             if testing:
                 async with engine.connect() as connection:
                     await check_test_connection(connection)
             app.state.sessions = async_sessionmaker(engine, expire_on_commit=False)
+            owner = testing or await resources.enter_async_context(recovery_owner(app.state.sessions))
             # 兼容尚未升级的开发库；启动时仅收尾上一次进程遗留的运行，不重发。
             async with engine.connect() as conn:
                 ready = await conn.run_sync(lambda sync: inspect(sync).has_table('runs'))
-            if ready:
+            if ready and owner:
                 await recover(app.state.sessions)
 
             scratch = TemporaryDirectory() if testing else None
             files = app.state.files = Jobs(app.state, Path(scratch.name) if scratch else settings.storage_root)
+            if not testing:
+                files.objects = MinioStorage.connect(settings)
+                if files.objects:
+                    await asyncio.to_thread(files.objects.prepare)
             app.state.temporary.cleanup = files.close_chat
             async with engine.connect() as conn:
                 has_files = await conn.run_sync(lambda sync: inspect(sync).has_table('uploads'))
                 has_kb = await conn.run_sync(lambda sync: inspect(sync).has_table('kb_documents'))
-            if has_kb:
+            if has_kb and owner:
                 await app.state.knowledge.recover()
-            if has_files:
+            if has_files and owner:
                 await files.recover()
 
             async def expire_idle():
@@ -99,7 +109,7 @@ def create_app(*, testing: bool = False) -> FastAPI:
                     await asyncio.sleep(3600)
 
             cleaners = [asyncio.create_task(expire_idle())]
-            if ready and not testing:
+            if ready and owner and not testing:
                 async with engine.connect() as conn:
                     migrated = await conn.run_sync(lambda sync: inspect(sync).has_table('chat_summaries'))
                 if migrated:
@@ -119,11 +129,12 @@ def create_app(*, testing: bool = False) -> FastAPI:
                 if scratch:
                     scratch.cleanup()
         finally:
-            await engine.dispose()
+            await resources.aclose()
 
     app = FastAPI(title=settings.app_name, lifespan=lifespan, dependencies=[Depends(protect_writes)])
     app.state.settings = settings
     app.state.login_attempts = {}
+    app.state.cache = Cache.connect(None if testing else settings.redis_url)
     app.state.provider = None
     search_key = settings.tavily_api_key
     app.state.search = Tavily(search_key) if not testing and search_key and search_key.get_secret_value().strip() else None
@@ -133,7 +144,7 @@ def create_app(*, testing: bool = False) -> FastAPI:
     app.state.catalog = Catalog.load(settings.model_catalog, configured=bool(
         not testing and key and key.get_secret_value().strip()
     ))
-    app.state.vectors = Vectors(None if testing else Path(__file__).resolve().parents[1] / 'chroma')
+    app.state.vectors = Vectors(None if testing else settings.chroma_root)
     from app.media.vision import Vision
     app.state.vision = Vision(settings) if not testing and settings.verified_vision_model and key else None
     app.state.knowledge = Knowledge(app.state)
@@ -158,6 +169,10 @@ def create_app(*, testing: bool = False) -> FastAPI:
     async def invalid_input(request: Request, exc: RequestValidationError):
         # 不返回校验错误中的原始输入，尤其是密码。
         return JSONResponse({'code': 422, 'message': '请检查输入内容'}, status_code=422)
+
+    @app.exception_handler(StorageError)
+    async def unavailable_storage(request: Request, exc: StorageError):
+        return JSONResponse({'code': 503, 'message': '文件存储服务不可用，请稍后重试'}, status_code=503)
 
     @app.exception_handler(SQLAlchemyError)
     async def database_error(request: Request, exc: SQLAlchemyError):

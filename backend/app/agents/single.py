@@ -34,7 +34,7 @@ def elapsed(start: float) -> int:
 async def run_single(ctx: TaskContext, body: RunInput) -> AsyncIterator[Event]:
     # 未核验工具能力时不额外调用决策模型，保留原有直答事件协议。
     if not ctx.route.use_tools:
-        if ctx.cancelled.is_set() or not ctx.budget.reserve('generation'):
+        if await ctx.stopped() or not ctx.budget.reserve('generation'):
             return
         prompt = [*ctx.history, {'role': 'user', 'content': body.text}]
         source = ctx.provider.generate(ctx.route, prompt, confirmed=body.confirmed)
@@ -135,7 +135,7 @@ async def run_single(ctx: TaskContext, body: RunInput) -> AsyncIterator[Event]:
 
     def guarded(name, action):
         async def run(state: State):
-            if ctx.cancelled.is_set():
+            if await ctx.stopped():
                 return {'target': END}
             # 工具结果可能在下一次决策或回答前被删除，不能再次发送已撤销原文。
             if ctx.documents and (not ctx.valid_sources or not await ctx.valid_sources()):

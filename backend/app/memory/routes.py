@@ -41,7 +41,8 @@ async def create(data: Save, request: Request, scope: CurrentScope, db: Database
 
 @router.post('/recall')
 async def recall(data: Query, request: Request, scope: CurrentScope, db: Database):
-    return {'items': await service.recall(db, request.app.state.vectors, scope, data.query)}
+    return {'items': await service.recall(db, request.app.state.vectors, scope, data.query,
+                                           cache=request.app.state.cache)}
 
 
 @router.post('/sync')

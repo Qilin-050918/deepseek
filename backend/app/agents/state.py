@@ -46,3 +46,9 @@ class TaskContext:
     report: Callable[[str, dict], None] | None = None
     usage: list[int | None] = field(default_factory=list)
     input_limit: int = 131072
+    check_stop: Callable[[], Awaitable[bool]] | None = None
+
+    async def stopped(self) -> bool:
+        if not self.cancelled.is_set() and self.check_stop and await self.check_stop():
+            self.cancelled.set()
+        return self.cancelled.is_set()

@@ -1,4 +1,4 @@
-"""在线迁移只允许独立测试库；--sql 仅生成供管理员审阅的 SQL。"""
+"""在线迁移只允许独立测试库或双重校验的 Compose 专用连接；--sql 仅生成供管理员审阅的 SQL。"""
 
 import asyncio
 
@@ -36,5 +36,9 @@ if context.is_offline_mode():
     context.configure(dialect_name='mysql', target_metadata=Base.metadata, literal_binds=True)
     with context.begin_transaction():
         context.run_migrations()
+elif (stack := context.config.attributes.get('stack_connection')) is not None:
+    from scripts.stack_db import check_identity
+    check_identity(stack)
+    migrate(stack)
 else:
     asyncio.run(online())

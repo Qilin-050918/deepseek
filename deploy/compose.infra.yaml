@@ -1,0 +1,15 @@
+name: zhizhou10-infra
+services:
+  db:
+    extends: {file: services.yaml, service: db}
+    ports: ['127.0.0.1:13306:3306']
+  redis:
+    extends: {file: services.yaml, service: redis}
+    ports: ['127.0.0.1:16379:6379']
+  minio:
+    extends: {file: services.yaml, service: minio}
+    ports: ['127.0.0.1:19000:9000']
+volumes:
+  mysql:
+  redis:
+  objects:

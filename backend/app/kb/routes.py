@@ -123,7 +123,7 @@ async def add(kb_id: UUID, data: Add, request: Request, scope: CurrentScope, db:
     await db.get(User, scope.user_id, with_for_update=True)
     kb = await library(db, scope, kb_id, lock=True)
     row = await state.files.get(db, scope, str(data.file_id), lock=True)
-    if row.backend != 'local':
+    if row.backend not in ('local', 'minio'):
         raise HTTPException(409, '临时附件不入库，请在普通会话主动上传')
     if await db.scalar(select(Document.id).where(Document.kb_id == kb.id, Document.file_id == row.id)):
         raise HTTPException(409, '文件已在库中')

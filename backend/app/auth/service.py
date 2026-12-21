@@ -76,10 +76,13 @@ def valid_password(user: User | None, password: str) -> bool:
     return user is not None
 
 
-def limit_login(request: Request) -> None:
+async def limit_login(request: Request) -> None:
     # 单进程开发环境：滑动窗口按连接来源统计，不接受用户指定的 IP。
     state = request.app.state
     client = request.client.host if request.client else 'local'
+    if state.cache.client is not None:
+        await state.cache.login(client, state.settings.login_limit)
+        return
     current = now()
     recent = [t for t in state.login_attempts.get(client, ()) if current - t < 60]
     if len(recent) >= state.settings.login_limit:
@@ -88,7 +91,7 @@ def limit_login(request: Request) -> None:
 
 
 async def login(request: Request, db: AsyncSession, data: Credentials) -> tuple[User, str]:
-    limit_login(request)
+    await limit_login(request)
     key = signing_key(request)
     user = await db.scalar(select(User).where(User.username == data.username))
     if not await asyncio.to_thread(valid_password, user, data.password.get_secret_value()):
@@ -111,6 +114,9 @@ async def require_scope(request: Request, db: Database) -> Scope:
                              options={'require': ['sub', 'sid', 'exp']})
     except jwt.InvalidTokenError:
         raise unauthorized from None
+    scope = Scope(payload['sub'], payload['sid'])
+    if await request.app.state.cache.is_revoked(scope):
+        raise unauthorized
     session = await db.get(LoginSession, payload['sid'])
     if (not session or session.user_id != payload['sub'] or session.revoked
             or session.expires_at <= now() or payload['exp'] <= now()):

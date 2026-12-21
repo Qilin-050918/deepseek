@@ -70,7 +70,7 @@ def counts(ctx):
 
 
 async def verify(ctx, evidence=None):
-    if ctx.cancelled.is_set():
+    if await ctx.stopped():
         raise asyncio.CancelledError
     if evidence is None:
         return
@@ -140,6 +140,7 @@ async def run_task(ctx: TaskContext, task: Task, deps: list[TaskResult] | None =
     tokens = None
 
     async def read():
+        await verify(ctx, evidence)
         name, = permitted
         tool = available.get(name)
         if not tool:
