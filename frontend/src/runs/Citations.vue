@@ -7,7 +7,9 @@ const documents = computed(() => (props.events ?? []).flatMap(({ type, data }) =
   if (type !== 'citation' || !data.title || !data.locator || !data.file_id || !data.id ||
       !Number.isSafeInteger(data.id) || data.id < 1 || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(data.file_id)) return []
   const page = /^第 (\d+) 页$/.exec(data.locator)?.[1]
-  const url = `/api/files/${data.file_id}/preview${page ? `#page=${page}` : ''}`
+  const time = /^(?:音轨|画面) (\d{2}):([0-5]\d\.\d{3})(?:–|$)/.exec(data.locator)
+  const target = page ? `#page=${page}` : time ? `#t=${Number(time[1]) * 60 + Number(time[2])}` : ''
+  const url = `/api/files/${data.file_id}/preview${target}`
   return [{ ...data, url }]
 }))
 const sources = computed(() => (props.events ?? []).flatMap(({ type, data }) => {

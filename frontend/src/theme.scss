@@ -119,6 +119,8 @@ header { display: flex; align-items: center; gap: 12px; padding: 0 24px; }
 }
 .tools {
   display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   margin-top: 10px;

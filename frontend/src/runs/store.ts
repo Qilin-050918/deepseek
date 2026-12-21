@@ -165,7 +165,7 @@ export function useRuns(userId: string) {
         if (event.type === 'run.started') turn.effort = event.data.effort
         if (event.type === 'answer.delta') appendDelta(turn.answers, event)
         if (event.type === 'usage') turn.tokens = event.data.total_tokens
-        if (event.type === 'context.warning' || event.type === 'citation' || event.type.startsWith('node.') || event.type.startsWith('tool.')) {
+        if (['image', 'image.confirmation_needed', 'context.warning', 'citation'].includes(event.type) || event.type.startsWith('node.') || event.type.startsWith('tool.')) {
           turn.trace ??= []
           turn.trace.push(event)
         }
