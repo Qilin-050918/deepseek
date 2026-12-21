@@ -36,7 +36,7 @@ class Offline:
             yield ModelChunk(text='临时附件第二页：ORANGE-72。')
 
 
-async def login_page(browser, name):
+async def login_page(browser, name, password=None):
     page = await browser.new_page(viewport={'width': 1280, 'height': 820})
     page.set_default_timeout(12000)
     page.on('pageerror', lambda error: print('浏览器异常', error))
@@ -45,7 +45,7 @@ async def login_page(browser, name):
     button = lambda label: page.get_by_role('button', name=label, exact=True)
     await page.goto(ORIGIN)
     await page.get_by_text('还没有账号？注册').click()
-    password = uuid4().hex
+    password = password or uuid4().hex
     for field, value in [('username',name),('password',password),('confirm',password)]:
         await page.locator(f'input[name={field}]').fill(value)
     await button('注册').click()

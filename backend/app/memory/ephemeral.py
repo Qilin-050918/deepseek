@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from app.auth.types import Scope
 from app.chat.models import Conversation
 from app.chat.types import Chat
+from app.runs import compare
 from app.runs.models import Run, new_id
 from app.runs.types import Event
 
@@ -27,25 +28,50 @@ class TemporaryChat:
                 if run.body != payload:
                     raise HTTPException(409, '请求编号已用于其他内容')
                 return run, snapshot
-        if any(run.status == 'running' for run, _ in self.runs.values()):
+        if any(run.status in ('running','choosing') for run, _ in self.runs.values()):
             raise HTTPException(409, '已有回答正在生成')
         if payload['parent_id'] != self.chat.head_id or body.regenerate_id:
             raise HTTPException(409, '临时会话版本无效')
-        try:
-            effort = 'auto' if body.output == 'image' else catalog.for_chat(body.models[0], body.effort, text=body.text).effort
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from None
+        choices = compare.routes(body,catalog)
+        effort = choices[0].effort if choices else 'auto'
+        if body.continue_id:
+            from app.chat.actions import check_prefix
+            previous, saved = self.runs.get(payload['continue_id'], (None, {}))
+            check_prefix(previous, payload, saved.get('answer', ''))
         run = Run(id=new_id(), chat_id=self.chat.id, user_id=self.scope.user_id, request_id=payload['request_id'],
                   body=payload, status='running', seq=0)
         self.runs[run.id] = (run, dict(id=run.id, chat_id=self.chat.id, candidate_id=new_id(), input=payload,
             status='running', seq=0, effort=effort, answer='', head_id=self.chat.head_id,
             trace=[], usage=None, error=None))
+        if len(choices) == 2:
+            saved = self.runs[run.id][1]
+            saved['candidates'] = [compare.new_side(saved['candidate_id'] if i == 0 else new_id(), r.alias, r.effort)
+                                   for i,r in enumerate(choices)]
         return run, None
 
-    def record(self, run_id, kind, data):
+    def record(self, run_id, kind, data, cid=None):
         run, saved = self.runs[run_id]
         if run.status != 'running':
             return saved['terminal']
+        if 'candidates' in saved:
+            self.touched = monotonic()
+            run.seq += 1
+            saved['seq'] = run.seq
+            unfinished = kind.removeprefix('run.')
+            if kind in ('run.cancelled','run.failed') and any(c['status']=='completed' for c in saved['candidates']):
+                kind = 'run.completed'
+            if kind == 'run.completed':
+                data = {'head_id':self.chat.head_id, 'unfinished':unfinished}
+            event = Event(run_id=run_id, seq=run.seq, type=kind, data=data, candidate_id=cid)
+            if cid:
+                compare.update(next(c for c in saved['candidates'] if c['id']==cid), event)
+            elif kind != 'run.started':
+                saved.update(status=kind.split('.')[1], error=data.get('message'), terminal=event)
+                run.status = 'choosing' if kind == 'run.completed' else saved['status']
+                for c in saved['candidates']:
+                    if c['status']=='running':
+                        c['status']=unfinished
+            return event
         if kind == 'run.completed':
             if saved['answer'].strip():
                 self.chat.head_id = saved['head_id'] = new_id()

@@ -14,6 +14,7 @@ class Conversation(Base):
 
     title: Mapped[str | None] = mapped_column(String(160))
     folder: Mapped[str | None] = mapped_column(String(80))
+    effort: Mapped[str | None] = mapped_column(String(16))
     model_alias: Mapped[str | None] = mapped_column(String(128))
     forked_from: Mapped[str | None] = mapped_column(String(36))
     pinned: Mapped[bool] = mapped_column(Boolean, server_default='0', default=False)
@@ -45,3 +46,11 @@ class MessageVersion(Base):
     parent_id: Mapped[str | None] = mapped_column(String(36))
     text: Mapped[str] = mapped_column(LONGTEXT)
     status: Mapped[str] = mapped_column(String(16))
+
+
+class Feedback(Base):
+    __tablename__ = 'feedback'
+    user_id: Mapped[str] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    version_id: Mapped[str] = mapped_column(ForeignKey('message_versions.id', ondelete='CASCADE'), primary_key=True)
+    reaction: Mapped[str | None] = mapped_column(String(4))
+    favorite: Mapped[bool] = mapped_column(Boolean, server_default='0', default=False)
