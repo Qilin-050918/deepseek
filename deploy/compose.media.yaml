@@ -1,0 +1,9 @@
+# 可选：只读挂载已验证的本地 Whisper Tiny，并禁止自动创建缺失目录。
+services:
+  api:
+    volumes:
+      - type: bind
+        source: ../backend/.cache/media/whisper-tiny
+        target: /opt/media/whisper-tiny
+        read_only: true
+        bind: {create_host_path: false}

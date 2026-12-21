@@ -455,29 +455,31 @@
 
 前置：T03、T06、T11、T14；P 用故障替身，L 另需获准启动的隔离服务。P:infra。
 
-- [ ] T27.01 P Redis 正常时撤销会话 → `assert old_jwt_status==401`，撤销标识不早于 JWT 过期。
-- [ ] T27.02 P Redis 离线 → `assert fallback_revoked_status==401`，MySQL 也不可用时拒绝授权。
-- [ ] T27.03 P 两个进程共享同一限流窗口 → `assert third_request_status==429`（测试阈值 2）。
-- [ ] T27.04 P 旧记忆仍在缓存 → `assert old_version not in model_input`，以最新有效记录为准。
-- [ ] T27.05 P 一个进程发取消、另一个执行 → `assert remaining_calls==0`，缓存不可用时仍复核运行状态。
-- [ ] T27.06 P 切换新写入到 MinIO 后读取历史本地文件 → `assert old_bytes==original and new_backend=='minio'`。
-- [ ] T27.07 P 乙尝试读取甲的对象 → `assert status==404 and object_reads==0`。
-- [ ] T27.08 L `docker compose -f deploy/compose.infra.yaml config -q` → 退出码 0，不打印凭据。
-- [ ] T27.09 L 用隔离卷启动获准的基础服务，前后端仍在本地 → 新对象可下载，重启缓存后已注销的令牌仍不可用。
+- [x] T27.01 P Redis 正常时撤销会话 → `assert old_jwt_status==401`，撤销标识不早于 JWT 过期。
+- [x] T27.02 P Redis 离线 → `assert fallback_revoked_status==401`，MySQL 也不可用时拒绝授权。
+- [x] T27.03 P 两个进程共享同一限流窗口 → `assert third_request_status==429`（测试阈值 2）。
+- [x] T27.04 P 旧记忆仍在缓存 → `assert old_version not in model_input`，以最新有效记录为准。
+- [x] T27.05 P 一个进程发取消、另一个执行 → `assert remaining_calls==0`，缓存不可用时仍复核运行状态。
+- [x] T27.06 P 切换新写入到 MinIO 后读取历史本地文件 → `assert old_bytes==original and new_backend=='minio'`。
+- [x] T27.07 P 乙尝试读取甲的对象 → `assert status==404 and object_reads==0`。
+- [x] T27.08 L `docker compose -f deploy/compose.infra.yaml config -q` → 退出码 0，不打印凭据。
+- [x] T27.09 L 用隔离卷启动获准的基础服务，前后端仍在本地 → 新对象可下载，重启缓存后已注销的令牌仍不可用。
 
 ### T28 · 完整部署与恢复
 
 前置：T27。P:migrate_storage。L 仅操作本次建立的隔离环境；先备份、验证恢复，不删除原库或原卷。
 
-- [ ] T28.01 P 目标对象校验值不同 → `assert switched==False and active_backend=='local'`。
-- [ ] T28.02 P 相同清单重复复制 → `assert duplicate_copies==0 and source_hash==target_hash`。
-- [ ] T28.03 L 在隔离库恢复备份 → 逐表行数和抽样原件 SHA-256 一致，再重建索引验证样例引用。
-- [ ] T28.04 L `docker compose -f deploy/compose.yaml config -q` → 退出码 0，服务地址仅开放本机，数据库健康后才启动应用。
-- [ ] T28.05 L 按总计划 T28 在专用测试环境构建并启动，访问 `/api/health` → HTTP 200；无真实凭据也能检查健康。
-- [ ] T28.06 L 开启隔离测试流，`node deploy/smoke.mjs` → 首段先于终态到达；非测试配置没有测试端点。
-- [ ] T28.07 L 仅重启本次部署的测试栈 → 普通历史及文件仍可读，临时会话不恢复。
-- [ ] T28.08 L 在演练环境切回旧指针 → 原数据库和文件仍可访问，变更可回滚，不覆盖原件。
-- [ ] T28.09 L 阶段演示：依次验证纯本地、本地应用加容器服务、完整 Compose 三种启动路径 → 各自通过健康检查与普通会话读取；不部署公网。
+- [x] T28.01 P 目标对象校验值不同 → `assert switched==False and active_backend=='local'`。
+- [x] T28.02 P 相同清单重复复制 → `assert duplicate_copies==0 and source_hash==target_hash`。
+- [x] T28.03 L 在隔离库恢复备份 → 逐表行数和抽样原件 SHA-256 一致，再重建索引验证样例引用。
+- [x] T28.04 L `docker compose -f deploy/compose.yaml config -q` → 退出码 0，服务地址仅开放本机，数据库健康后才启动应用。
+- [x] T28.05 L 按总计划 T28 在专用测试环境构建并启动，访问 `/api/health` → HTTP 200；无真实凭据也能检查健康。
+- [x] T28.06 L 开启隔离测试流，`node deploy/smoke.mjs` → 首段先于终态到达；非测试配置没有测试端点。
+- [x] T28.07 L 仅重启本次部署的测试栈 → 普通历史及文件仍可读，临时会话不恢复。
+- [x] T28.08 L 在演练环境切回旧指针 → 原数据库和文件仍可访问，变更可回滚，不覆盖原件。
+- [x] T28.09 L 阶段演示：依次验证纯本地、本地应用加容器服务、完整 Compose 三种启动路径 → 各自通过健康检查与普通会话读取；不部署公网。
+
+**阶段 10 本机验收（2026-12-21）：** T27.01–09、T28.01–09 已通过。使用独立容器库和合成账号，Chrome 覆盖三种运行方式。备份恢复逐表核对 19 张表及原件，重建后发起新查询验证引用；重复迁移不重写，回滚后两套原件仍可读。详见[第十课](../../learning/10.md)。仅本机演练，不代表真实模型或公网环境已验收。
 
 ## 评审与交接
 

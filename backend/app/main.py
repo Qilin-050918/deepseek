@@ -60,12 +60,9 @@ def create_app(*, testing: bool = False) -> FastAPI:
                 async with engine.connect() as connection:
                     await check_test_connection(connection)
             app.state.sessions = async_sessionmaker(engine, expire_on_commit=False)
-            owner = testing or await resources.enter_async_context(recovery_owner(app.state.sessions))
             # 兼容尚未升级的开发库；启动时仅收尾上一次进程遗留的运行，不重发。
             async with engine.connect() as conn:
                 ready = await conn.run_sync(lambda sync: inspect(sync).has_table('runs'))
-            if ready and owner:
-                await recover(app.state.sessions)
 
             scratch = TemporaryDirectory() if testing else None
             files = app.state.files = Jobs(app.state, Path(scratch.name) if scratch else settings.storage_root)
@@ -77,10 +74,20 @@ def create_app(*, testing: bool = False) -> FastAPI:
             async with engine.connect() as conn:
                 has_files = await conn.run_sync(lambda sync: inspect(sync).has_table('uploads'))
                 has_kb = await conn.run_sync(lambda sync: inspect(sync).has_table('kb_documents'))
-            if has_kb and owner:
-                await app.state.knowledge.recover()
-            if has_files and owner:
-                await files.recover()
+
+            async def initialize():
+                if ready:
+                    await recover(app.state.sessions)
+                if has_kb:
+                    await app.state.knowledge.recover()
+                if has_files:
+                    await files.recover()
+
+            if testing:
+                await initialize()
+                owner = True
+            else:
+                owner = await resources.enter_async_context(recovery_owner(app.state.sessions, initialize))
 
             async def expire_idle():
                 while True:

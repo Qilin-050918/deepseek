@@ -189,3 +189,78 @@ async def test_only_one_worker_recovers_live_database(case):
             assert not second
     async with recovery_owner(sessions) as restarted:
         assert restarted
+
+
+async def test_recovery_leader_exit_does_not_interrupt_peer(case):
+    from app.infra.cache import recovery_owner
+    sessions = case[3].state.sessions
+    first = recovery_owner(sessions)
+    assert await first.__aenter__()
+    async with recovery_owner(sessions) as peer:
+        assert not peer
+        await first.__aexit__(None, None, None)
+        async with recovery_owner(sessions) as late:
+            assert not late
+
+
+@pytest.mark.parametrize('remove', [False, True])
+async def test_single_rechecks_memory_after_decision(case, shared, index, remove):
+    from app.providers.catalog import Catalog
+    from app.providers.types import ModelSpec
+    from test_single import ScriptedModel, request_tool
+    client, url, _, app, _ = case
+    key = await remember(case)
+    assert await recall(client) == [PREF]
+    app.state.catalog = Catalog([ModelSpec(alias='local', label='离线', model_id='local/test',
+                                           verified=True, tools=True)], configured=True)
+    class Revoking(ScriptedModel):
+        async def decide(self, *args, **kwargs):
+            decision = await super().decide(*args, **kwargs)
+            if len(self.inputs)==2:
+                result = await client.post('/api/memories/'+key+('/delete' if remove else ''),
+                    json={'confirmed':True} if remove else {'confirmed':True, 'text':'新偏好'})
+                assert result.is_success
+            return decision
+
+        async def generate(self, route, messages, **kwargs):
+            self.after = messages
+            async for part in super().generate(route, messages, **kwargs):
+                yield part
+    provider = app.state.provider = Revoking(request_tool('recall_memory', query='学习偏好'))
+    events = frames(await client.post(url,json=body()))
+    assert PREF in repr(provider.inputs[1])
+    assert PREF not in repr(getattr(provider,'after',None)) and '失效' in repr(events)
+
+
+async def test_remote_cancel_after_image_encoding(case, shared, monkeypatch):
+    from app.media import vision
+    from test_vision import picture, Vision
+    from app.runs import stream
+    from app.runs.models import Run
+    client, url, _, app, _ = case
+    app.state.vision = Vision()
+    item = await finished(case, await upload(case,'demo.png',picture('blue')))
+    from app.files import storage
+    original = storage.on_disk
+    async def cancel_after(*args):
+        encoded = await original(*args)
+        async with app.state.sessions() as db:
+            rid = await db.scalar(select(Run.id).where(Run.user_id==case[4], Run.status=='running'))
+        await stream.record(app.state.sessions, rid, 'run.cancelled', {})
+        return encoded
+    monkeypatch.setattr(storage,'on_disk',cancel_after)
+    events = frames(await client.post(url,json=body(attachment_ids=[item['id']],vision_confirmed=True)))
+    assert not app.state.vision.calls and events[-1]['type']=='run.cancelled'
+
+
+async def test_minio_unavailable_retry_does_not_stick(case, objects):
+    state = case[3].state
+    state.settings.write_backend = 'minio'
+    item = await finished(case, await upload(case))
+    async with state.sessions.begin() as db:
+        row = await db.get(Upload,item['id'])
+        row.status = 'failed'
+    state.files.objects = None
+    assert (await case[0].post(URL+'/'+item['id']+'/retry')).is_success
+    await asyncio.gather(*list(state.files.tasks.values()))
+    assert (await case[0].get(URL+'/'+item['id'])).json()['status']=='failed'

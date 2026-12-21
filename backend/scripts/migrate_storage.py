@@ -8,6 +8,8 @@ from types import SimpleNamespace
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+# 独立进程不会加载应用路由，须先注册用户表，才能解析原件和作品的外键。
+from app.auth import models as auth_models
 from app.config import Settings
 from app.files.jobs import Jobs, result_key
 from app.files.models import Upload
@@ -49,8 +51,6 @@ async def migrate_files(rows, source, target, *, destination='minio'):
         raise ValueError('不支持的存储类型')
     changes = []
     for row in rows:
-        if row.backend == destination:
-            continue
         if row.backend not in ('local', 'minio'):
             return False
         keys = [row.key]
@@ -60,9 +60,11 @@ async def migrate_files(rows, source, target, *, destination='minio'):
             keys.append(result_key(row))
         for key in keys:
             # 回滚时绝不把新数据写回旧目录；缺少旧副本则停止切换。
-            if not await copy_verified(key, source, target, allow_copy=destination == 'minio'):
+            copying = destination == 'minio' and row.backend != destination
+            if not await copy_verified(key, source, target, allow_copy=copying):
                 return False
-        changes.append(row)
+        if row.backend != destination:
+            changes.append(row)
     for row in changes:
         row.backend = destination
     return True

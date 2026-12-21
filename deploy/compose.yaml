@@ -1,0 +1,64 @@
+name: zhizhou10
+x-database: &database
+  DATABASE_URL: mysql+asyncmy://zz_app:${ZZ_DB:?run init_env.py}@db:3306/zhizhou_stack
+
+services:
+  db:
+    extends: {file: services.yaml, service: db}
+  redis:
+    extends: {file: services.yaml, service: redis}
+  minio:
+    extends: {file: services.yaml, service: minio}
+  migrate:
+    image: zhizhou10-api:local
+    pull_policy: never
+    command: [python, -m, scripts.stack_db]
+    environment: *database
+    depends_on:
+      db: {condition: service_healthy}
+  api:
+    image: zhizhou10-api:local
+    build: ../backend
+    environment:
+      <<: *database
+      FRONTEND_ORIGIN: http://127.0.0.1:${ZZ_WEB_PORT:-18080}
+      REDIS_URL: redis://:${ZZ_REDIS:?run init_env.py}@redis:6379/0
+      JWT_SECRET: ${ZZ_JWT:?run init_env.py}
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: ${ZZ_ACCESS:?run init_env.py}
+      MINIO_SECRET_KEY: ${ZZ_OBJECT:?run init_env.py}
+      MINIO_SECURE: 'false'
+      WRITE_BACKEND: ${ZZ_WRITE_BACKEND:-minio}
+    volumes:
+      - files:/data/storage
+      - vectors:/data/chroma
+    tmpfs:
+      - /data/storage/temporary:mode=0700,uid=10001,gid=10001
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+      minio: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 25
+  web:
+    image: zhizhou10-web:local
+    build: ../frontend
+    ports: ['127.0.0.1:${ZZ_WEB_PORT:-18080}:8080']
+    volumes:
+      - ./web.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:8080/api/health]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+volumes:
+  mysql:
+  redis:
+  objects:
+  files:
+  vectors:

@@ -262,7 +262,10 @@ async def events(state, scope: Scope, run: Run, stop: asyncio.Event, temporary=N
                     async with sessions() as db:
                         return await recall(db, state.vectors, scope, query, versions=versions, cache=state.cache)
                 for side in contexts:
-                    side.recall = read_memory
+                    if chat.mode == 'multi':
+                        side.recall = read_memory
+                    else:
+                        side.recall = lambda query, side=side: read_memory(query, side.memories)
         aliases = {r.alias for r in routes}
         if chat.mode == 'single':
             aliases.update(r.router_alias for r in routes)

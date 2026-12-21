@@ -1,0 +1,7 @@
+# 使用不同的项目与数据卷。只在合成数据演练中显式启用。
+name: zhizhou10-test
+services:
+  api:
+    command: [python, -m, uvicorn, scripts.smoke_app:create_smoke_app, --factory, --host, 0.0.0.0, --port, '8000', --no-proxy-headers]
+    environment:
+      ZZ_ISOLATED_TEST: '1'

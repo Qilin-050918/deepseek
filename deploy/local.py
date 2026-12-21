@@ -10,6 +10,26 @@ BACKEND = HERE.parent / 'backend'
 STATE = BACKEND / '.cache' / 'stack-host'
 
 
+def verify_web(project, address):
+    if project != 'zhizhou10' or address != '127.0.0.1:18080':
+        raise RuntimeError('不是预期的隔离 Web 服务，停止演示')
+
+
+def check_demo_stack():
+    import subprocess
+    cmd = ['docker', '--context', 'desktop-linux', 'compose', '-p', 'zhizhou10', '-f', 'compose.yaml']
+    def inspect(*args):
+        return subprocess.check_output([*cmd, *args], cwd=HERE).decode().strip()
+    project = inspect('ps', '--format', '{{.Project}}', 'web')
+    verify_web(project, inspect('port', 'web', '8080'))
+    if inspect('ps', '--format', '{{.Name}}', 'api') != 'zhizhou10-api-1':
+        raise RuntimeError('未确认后端项目身份')
+    identity = inspect('exec','-T','db','sh','-ec',
+        'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u zz_app -N -B zhizhou_stack -e "SELECT DATABASE(), CURRENT_USER()"')
+    if identity != 'zhizhou_stack\tzz_app@%':
+        raise RuntimeError('不是指定的独立库')
+
+
 def configure():
     os.chdir(HERE)
     sys.path.insert(0, str(BACKEND))

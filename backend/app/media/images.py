@@ -80,6 +80,11 @@ async def generate_image(state, scope, run, stop, temporary):
     body, painter = run.body, state.painter
     if not body.get('image_confirmed') or not painter or body['models'] != [painter.name]:
         raise MediaError('绘图未获授权')
+    if not temporary:
+        async with state.sessions() as db:
+            active = await db.get(Run, run.id)
+            if not active or active.status != 'running' or active.user_id != scope.user_id:
+                stop.set()
     if stop.is_set():
         return None
     try:
