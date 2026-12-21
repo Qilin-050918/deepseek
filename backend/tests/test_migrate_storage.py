@@ -91,3 +91,53 @@ async def test_smoke_route_is_opt_in(monkeypatch):
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_smoke_app()), base_url='http://test') as client:
         events = await client.get('/api/_smoke/stream')
         assert events.text.index('answer.delta') < events.text.index('run.completed')
+
+
+async def test_only_offline_drill_returns_restored_citation(case):
+    from scripts.smoke_app import Offline
+    from test_index import library, add
+    from test_runs import body, frames
+    from app.providers.catalog import Catalog
+    from app.providers.types import ModelSpec
+    state = case[3].state
+    state.provider = Offline()
+    state.catalog = Catalog([ModelSpec(alias='offline',label='演练',model_id='local/demo',verified=True,tools=True)], configured=True)
+    kb = await library(case)
+    doc = await add(case,kb,b'RESTORE-28')
+    events = frames(await case[0].post(case[1],json=body(models=['offline'], text='RESTORE-28', kb_id=kb)))
+    assert [e['data']['file_id'] for e in events if e['type']=='citation'] == [doc['file_id']]
+
+
+async def test_standalone_migration_loads_foreign_keys():
+    import subprocess
+    import sys
+    from pathlib import Path
+    result = subprocess.run([sys.executable, '-c',
+        'from scripts.migrate_storage import Upload; print(len(Upload.metadata.sorted_tables))'],
+        cwd=Path(__file__).resolve().parents[1], capture_output=True)
+    assert result.returncode == 0, result.stderr[-350:]
+
+
+async def test_repeat_must_detect_corrupted_active_object(case, tmp_path):
+    from scripts.migrate_storage import migrate_files
+    state = case[3].state
+    item = await finished(case, await upload(case))
+    target = CountingStorage(tmp_path)
+    async with state.sessions() as db:
+        row = await db.get(Upload, item['id'])
+        assert await migrate_files([row], state.files.store, target)
+        target.path(row.key).write_bytes(b'corrupt')
+        assert not await migrate_files([row], state.files.store, target)
+        assert target.writes == 2 and row.backend == 'minio'
+
+
+async def test_demo_rejects_wrong_project(monkeypatch):
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location('deployment', Path(__file__).resolve().parents[2]/'deploy/local.py')
+    deployment = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(deployment)
+    with pytest.raises(RuntimeError):
+        deployment.verify_web('other', '127.0.0.1:18080')
+    with pytest.raises(RuntimeError):
+        deployment.verify_web('zhizhou10', '0.0.0.0:18080')

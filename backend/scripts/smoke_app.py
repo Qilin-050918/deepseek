@@ -11,10 +11,17 @@ from scripts.stack_db import check_url
 
 
 class Offline:
+    async def decide(self, route, messages, tools, *, confirmed):
+        from langchain.messages import AIMessage
+        if messages[-1]['content'] == 'RESTORE-28' and any(t.name == 'search_knowledge' for t in tools):
+            return AIMessage(content='', tool_calls=[{'id':'verify', 'name':'search_knowledge',
+                                                       'args':{'query':'RESTORE-28'}}])
+
     async def generate(self, route, messages, *, confirmed):
         yield ModelChunk(text='本地演练')
         await asyncio.sleep(0.15)
-        yield ModelChunk(text='完成', usage={'total_tokens': 2})
+        hit = '工具返回' in messages[-1]['content'] and 'RESTORE-28' in messages[-1]['content']
+        yield ModelChunk(text='完成[资料 1]' if hit else '完成', usage={'total_tokens': 2})
 
 
 def create_smoke_app():
@@ -25,7 +32,7 @@ def create_smoke_app():
     app.state.provider = Offline()
     app.state.painter = app.state.search = app.state.vision = None
     app.state.catalog = Catalog([ModelSpec(alias='offline', label='隔离演练', model_id='local/demo',
-                                           verified=True)], configured=True)
+                                           verified=True, tools=True)], configured=True)
 
     @app.get('/api/_smoke/stream', include_in_schema=False)
     async def stream():
