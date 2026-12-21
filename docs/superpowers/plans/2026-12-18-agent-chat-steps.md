@@ -421,31 +421,33 @@
 
 前置：T08、T09、T17、T18、T20、T23。P:roles，V:mode。任务路由使用固定主管输出，不以随机自然语言作为断言。
 
-- [ ] T25.01 V 新会话默认单图，创建多图会话后 → `expect(canSwitchInPlace).toBe(false)`，可通过新会话或分支切换。
-- [ ] T25.02 P 简单问候由主管直答 → `assert delegations==0`，没有额外子图调用。
-- [ ] T25.03 P Chat 接受写作任务 → `assert role=='chat' and write_tool_calls==0`。
-- [ ] T25.04 P Search 接受公开资料问题 → `assert role=='search' and sources==verified_web_sources`。
-- [ ] T25.05 P RAG 接受讲义检索 → `assert retrieved_libraries==[selected_kb_id]`。
-- [ ] T25.06 P Image 接受未确认的绘图任务 → `assert confirmation_needed and image_calls==0`。
-- [ ] T25.07 P Code 接受代码排错任务 → `assert analyzed and execution_count==0`，不授予绘图工具。
-- [ ] T25.08 P Document 接受多文件对比 → `assert read_ids==authorized_ids`，不读取未选文件。
-- [ ] T25.09 P 主管指定不存在的角色 → `assert task_rejected and unknown_role_calls==0`。
-- [ ] T25.10 P 同一输入以单图运行 → `assert supervisor_calls==0`，原单图仍可独立使用。
+- [x] T25.01 V 新会话默认单图，创建多图会话后 → `expect(canSwitchInPlace).toBe(false)`，可通过新会话或分支切换。
+- [x] T25.02 P 简单问候由主管直答 → `assert delegations==0`，没有额外子图调用。
+- [x] T25.03 P Chat 接受写作任务 → `assert role=='chat' and write_tool_calls==0`。
+- [x] T25.04 P Search 接受公开资料问题 → `assert role=='search' and sources==verified_web_sources`。
+- [x] T25.05 P RAG 接受讲义检索 → `assert retrieved_libraries==[selected_kb_id]`。
+- [x] T25.06 P Image 接受未确认的绘图任务 → `assert confirmation_needed and image_calls==0`。
+- [x] T25.07 P Code 接受代码排错任务 → `assert analyzed and execution_count==0`，不授予绘图工具。
+- [x] T25.08 P Document 接受多文件对比 → `assert read_ids==authorized_ids`，不读取未选文件。
+- [x] T25.09 P 主管指定不存在的角色 → `assert task_rejected and unknown_role_calls==0`。
+- [x] T25.10 P 同一输入以单图运行 → `assert supervisor_calls==0`，原单图仍可独立使用。
 
 ### T26 · 编排与失败恢复
 
 前置：T25。P:schedule，V:subgraphs。并发断言使用屏障或事件，不以固定休眠时长推断。
 
-- [ ] T26.01 P 传入重复任务 ID、环或未知依赖 → 每例 `assert rejected and started==[]`。
-- [ ] T26.02 P 三个独立只读任务就绪 → `assert peak_readers==2`，第三个等空位。
-- [ ] T26.03 P 有副作用的任务同时就绪 → `assert write_overlap==0`。
-- [ ] T26.04 P 汇总依赖文档与搜索 → `assert summary_start>=max(doc_end,search_end)`。
-- [ ] T26.05 P 两个子图反序结束 → `assert results_by_id==expected_by_id`，引用不串任务。
-- [ ] T26.06 P 搜索失败、文档成功 → `assert document_kept and dependent_skipped and error_explained`。
-- [ ] T26.07 P 多子图共同申请预算 → `assert tools<=6 and generations<=12`，不是每个子图各有一份。
-- [ ] T26.08 P 父运行被取消 → `assert remaining_children==0 and unscheduled_starts==0`。
-- [ ] T26.09 V 折叠一个子图 → `expect(visibleSiblings).toEqual(expectedSiblings)`，其他任务耗时和来源仍归属正确。
-- [ ] T26.10 L 阶段演示：固定相同讲义、问题和模型，分别运行单图和多图 → 记录调用顺序、引用、耗时、用量与失败差异；不可仅以调用次数评价好坏。
+- [x] T26.01 P 传入重复任务 ID、环或未知依赖 → 每例 `assert rejected and started==[]`。
+- [x] T26.02 P 三个独立只读任务就绪 → `assert peak_readers==2`，第三个等空位。
+- [x] T26.03 P 有副作用的任务同时就绪 → `assert write_overlap==0`。
+- [x] T26.04 P 汇总依赖文档与搜索 → `assert summary_start>=max(doc_end,search_end)`。
+- [x] T26.05 P 两个子图反序结束 → `assert results_by_id==expected_by_id`，引用不串任务。
+- [x] T26.06 P 搜索失败、文档成功 → `assert document_kept and dependent_skipped and error_explained`。
+- [x] T26.07 P 多子图共同申请预算 → `assert tools<=6 and generations<=12`，不是每个子图各有一份。
+- [x] T26.08 P 父运行被取消 → `assert remaining_children==0 and unscheduled_starts==0`。
+- [x] T26.09 V 折叠一个子图 → `expect(visibleSiblings).toEqual(expectedSiblings)`，其他任务耗时和来源仍归属正确。
+- [x] T26.10 L 阶段演示：固定相同讲义、问题和模型，分别运行单图和多图 → 记录调用顺序、引用、耗时、用量与失败差异；不可仅以调用次数评价好坏。
+
+**2026-12-21 阶段 09 本机验收：20/20。** 后端 286/286、前端 91/91，类型检查、构建和 `0011_preferences` 隔离库结构检查通过。Chrome 以同一讲义、问题和离线模型验证单图/多图、搜索超时、刷新与分支。主管和子图按候选共享 6 次工具与 12 次生成上限，失效资料及记忆按依赖复核。未调用真实付费模型或搜索服务。详见[第九课](../../learning/09.md)。
 
 ## 10 · 可选基础设施与完整本地部署
 
