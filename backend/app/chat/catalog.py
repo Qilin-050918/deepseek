@@ -17,6 +17,7 @@ class Changes(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
     title: str | None = Field(default=None, min_length=1, max_length=160)
     folder: str | None = Field(default=None, max_length=80)
+    effort: Literal['auto','off','on','low','medium','high'] | None = None
     model_alias: str | None = Field(default=None, max_length=128)
     pinned: bool | None = None
     favorite: bool | None = None
@@ -47,7 +48,7 @@ def public(chat):
     return {'id': chat.id, 'title': chat.title or '新对话', 'folder': chat.folder,
             'created_at': chat.created_at.replace(tzinfo=timezone.utc).isoformat(),
             'pinned': chat.pinned, 'favorite': chat.favorite, 'archived': chat.archived,
-            'model_alias': chat.model_alias}
+            'model_alias': chat.model_alias, 'effort': chat.effort}
 
 
 async def list_chats(db, scope, query, cursor, limit, view, folder):
@@ -84,6 +85,13 @@ async def update_chat(db, scope, chat_id, changes, models):
         model = models.models.get(changes.model_alias)
         if model is None or models.unavailable_reason(model):
             raise HTTPException(422, '绑定模型不可用')
+    if changes.model_alias is not None:
+        chat.effort = None
+    if changes.effort:
+        alias = changes.model_alias if changes.model_alias is not None else chat.model_alias
+        model = models.models.get(alias)
+        if not model or models.unavailable_reason(model) or changes.effort not in model.efforts:
+            raise HTTPException(422, '请为会话选择可用的模型与思考档位')
     for key, value in changes.model_dump(exclude_none=True).items():
         setattr(chat, key, None if value == '' else value)
     await db.commit()

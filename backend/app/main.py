@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from starlette.exceptions import HTTPException
 
 from app.agents.search import Tavily
+from app.auth.preferences import router as preferences_router
 from app.auth.routes import router as auth_router
 from app.auth.service import protect_writes
 from app.chat.routes import router as chat_router
@@ -144,6 +145,7 @@ def create_app(*, testing: bool = False) -> FastAPI:
     app.include_router(memory_router)
     app.include_router(models_router)
     app.include_router(auth_router)
+    app.include_router(preferences_router)
     app.include_router(chat_router)
     app.include_router(runs_router)
 

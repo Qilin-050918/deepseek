@@ -8,9 +8,11 @@ class RunInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
     request_id: UUID
     parent_id: UUID | None = None
+    continue_id: UUID | None = None
     regenerate_id: UUID | None = None
     text: str = Field(min_length=1, max_length=32000)
-    models: list[str] = Field(min_length=1, max_length=1)
+    models: list[str] = Field(min_length=1, max_length=2)
+    compare_confirmed: bool = Field(default=False, strict=True)
     effort: str = 'auto'
     output: Literal['text', 'image'] = 'text'
     image_confirmed: bool = Field(default=False, strict=True)

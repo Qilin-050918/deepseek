@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Query, Request, Response
 
 from app.auth.service import CurrentScope
-from app.chat import branches, catalog, service, trash
+from app.chat import actions, branches, catalog, service, trash
 from app.chat.export import export_path
 from app.chat.types import Chat, Fork, NewChat, Removal, Selection
 from app.db import Database
@@ -96,3 +96,9 @@ async def discard(chat_id: UUID, scope: CurrentScope, db: Database):
 @router.post('/{chat_id}/restore')
 async def restore(chat_id: UUID, scope: CurrentScope, db: Database):
     return await trash.move(db, scope, str(chat_id), restore=True)
+
+
+@router.post('/{chat_id}/feedback/{version_id}')
+async def feedback(chat_id: UUID, version_id: UUID, change: actions.Change, scope: CurrentScope, db: Database):
+    chat = await branches.owned(db, scope, str(chat_id), lock=True)
+    return await actions.apply(db, chat, str(version_id), change)

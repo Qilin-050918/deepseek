@@ -3,8 +3,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.types import Scope
-from app.chat.models import Conversation, Message, MessageVersion
+from app.chat import actions
+from app.chat.models import Feedback, Conversation, Message, MessageVersion
 from app.providers.catalog import Catalog
+from app.runs import compare
 from app.runs.models import Candidate, Run, RunEvent, new_id
 from app.runs.types import Event, RunInput
 
@@ -29,6 +31,8 @@ async def by_request(db: AsyncSession, scope: Scope, chat_id: str, request_id: s
 
 
 async def snapshot(db: AsyncSession, run: Run) -> dict:
+    if len(run.body['models']) == 2:
+        return await compare.snapshot(db, run)
     candidate = await db.scalar(select(Candidate).where(Candidate.run_id == run.id))
     answer = await db.get(MessageVersion, candidate.version_id)
     last = await db.get(RunEvent, (run.id, run.seq)) if run.seq else None
@@ -39,7 +43,8 @@ async def snapshot(db: AsyncSession, run: Run) -> dict:
         RunEvent.type.in_(['node.started', 'node.completed', 'node.failed', 'tool.started',
                            'tool.completed', 'tool.failed', 'citation', 'context.warning', 'image', 'image.confirmation_needed']),
     ).order_by(RunEvent.seq))
-    return {'id': run.id, 'chat_id': run.chat_id, 'status': run.status, 'seq': run.seq,
+    feedback = await db.get(Feedback, (run.user_id, answer.id))
+    return {'feedback': actions.public(feedback), 'id': run.id, 'chat_id': run.chat_id, 'status': run.status, 'seq': run.seq,
             'trace': [Event.model_validate(event).model_dump() for event in trace],
             'effort': candidate.effort, 'usage': usage,
             'question_id': answer.parent_id,
@@ -63,6 +68,10 @@ async def begin(db: AsyncSession, scope: Scope, chat_id: str, body: RunInput,
         payload.pop('image_size')
     if not payload['vision_confirmed']:
         payload.pop('vision_confirmed')  # 保持旧请求重放兼容
+    if not body.compare_confirmed:
+        payload.pop('compare_confirmed')
+    if not body.continue_id:
+        payload.pop('continue_id')
     if not body.regenerate_id:
         payload.pop('regenerate_id', None)  # 兼容 0003 已有的幂等请求
     existing = await db.scalar(select(Run).where(Run.chat_id == chat_id, Run.user_id == scope.user_id,
@@ -71,13 +80,11 @@ async def begin(db: AsyncSession, scope: Scope, chat_id: str, body: RunInput,
         if existing.body != payload:
             raise HTTPException(409, '请求编号已用于其他内容')
         return existing, False
-    active = await db.scalar(select(Run.id).where(Run.chat_id == chat_id, Run.status == 'running'))
+    active = await db.scalar(select(Run.id).where(Run.chat_id == chat_id, Run.status.in_(['running','choosing'])))
     if active:
-        raise HTTPException(409, '当前会话已有回答正在生成')
-    try:
-        effort = 'auto' if body.output == 'image' else catalog.for_chat(body.models[0], body.effort, text=body.text).effort
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from None
+        raise HTTPException(409, '当前会话已有回答正在生成或等待采用')
+    choices = compare.routes(body, catalog)
+    effort = choices[0].effort if choices else 'auto'
     if payload['parent_id'] != chat.head_id:
         raise HTTPException(409, '会话已更新，请刷新后重试')
     if 'kb_id' in body.model_fields_set:
@@ -94,6 +101,15 @@ async def begin(db: AsyncSession, scope: Scope, chat_id: str, body: RunInput,
             raise HTTPException(409, '重答不能修改原问题')
     from app.files.attachments import bind
     run, reply, _ = await add_turn(db, chat, payload, effort, prompt)
+    if len(choices) == 2:
+        other = Message(id=new_id(), chat_id=chat.id, run_id=run.id, role='assistant')
+        db.add(other)
+        await db.flush()
+        version = MessageVersion(id=new_id(), message_id=other.id, parent_id=reply.parent_id, text='', status='running')
+        db.add_all([version, Candidate(id=new_id(),run_id=run.id,alias=choices[1].alias,
+                                       effort=choices[1].effort,version_id=version.id)])
+    if body.continue_id:
+        await actions.prefix(db, run)
     await bind(db, chat, reply.parent_id, payload['attachment_ids'], prompt is not None)
     await db.commit()
     return run, True

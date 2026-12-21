@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from app.auth.service import CurrentScope
 from app.db import Database
-from app.runs import service, stream
+from app.runs import compare, service, stream
 from app.runs.types import RunInput
 
 router = APIRouter(prefix='/api', tags=['消息运行'])
@@ -52,6 +52,9 @@ async def cancel(run_id: UUID, scope: CurrentScope, db: Database, request: Reque
 async def send(chat_id: UUID, body: RunInput, scope: CurrentScope, db: Database, request: Request):
     state = request.app.state
     from app.media.images import validate_request
+    if len(body.models) == 2 and (not body.compare_confirmed or body.output != 'text' or body.regenerate_id
+                                  or body.continue_id or len(set(body.models)) != 2):
+        raise HTTPException(422, '对比须确认两路调用、选择不同模型并提交新的文本问题')
     validate_request(body, state.painter)
     if item := state.temporary.get(scope, str(chat_id)):
         await db.commit()
@@ -72,3 +75,12 @@ async def send(chat_id: UUID, body: RunInput, scope: CurrentScope, db: Database,
     if not created:
         return await service.snapshot(db, run)
     return stream.RunResponse(state, scope, run)
+
+
+@router.post('/runs/{run_id}/adopt/{candidate_id}')
+async def adopt(run_id: UUID, candidate_id: UUID, scope: CurrentScope, db: Database, request: Request):
+    if item := request.app.state.temporary.find(scope, str(run_id)):
+        compare.adopt_temporary(item, str(run_id), str(candidate_id))
+        return public(item, str(run_id))
+    run = await service.owned_run(db, scope, str(run_id))
+    return await compare.adopt(db, scope, run, str(candidate_id))

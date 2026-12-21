@@ -68,7 +68,10 @@ async def history(db, scope, chat_id):
         item = await snapshot(db, run)
         item.update(question_id=answer.parent_id, versions=sorted(versions[answer.parent_id]))
         turns.append(item)
-    return {'id': chat.id, 'head_id': chat.head_id, 'turns': turns, 'model_alias': chat.model_alias, 'kb_id': chat.kb_id}
+    pending = await db.scalar(select(Run).where(Run.chat_id == chat.id, Run.status == 'choosing'))
+    if pending:
+        turns.append(await snapshot(db,pending))
+    return {'id': chat.id, 'head_id': chat.head_id, 'turns': turns, 'model_alias': chat.model_alias, 'effort': chat.effort, 'kb_id': chat.kb_id}
 
 
 async def fork(db, scope, chat_id, data, jobs):
@@ -80,7 +83,7 @@ async def fork(db, scope, chat_id, data, jobs):
         raise HTTPException(404, '分支起点不可用')
     path = path[:path.index(at) + (0 if data.edit else 1)]
     copy = Conversation(user_id=scope.user_id, mode=data.mode, forked_from=original.id,
-                        title=('分支 · ' + (original.title or '新对话'))[:160], model_alias=original.model_alias)
+                        title=('分支 · ' + (original.title or '新对话'))[:160], model_alias=original.model_alias, effort=original.effort)
     db.add(copy)
     await db.flush()
     for index in range(0, len(path), 2):
@@ -89,6 +92,10 @@ async def fork(db, scope, chat_id, data, jobs):
         source = await snapshot(db, await db.get(Run, message.run_id))
         payload = dict(source['input'], request_id=new_id(), parent_id=copy.head_id, text=question.text)
         payload.pop('regenerate_id', None)
+        payload.pop('continue_id', None)
+        if source.get('adopted_id'):
+            payload['models'] = [next(c['alias'] for c in source['candidates'] if c['id']==source['adopted_id'])]
+            payload.pop('compare_confirmed', None)
         from app.files.models import Attachment
         keys = list(await db.scalars(select(Attachment.file_id).where(Attachment.version_id == question.id)))
         payload['attachment_ids'] = keys
@@ -120,8 +127,14 @@ async def fork(db, scope, chat_id, data, jobs):
     return result
 
 
+async def require_choice(db, chat):
+    if await db.scalar(select(Run.id).where(Run.chat_id == chat.id, Run.status == 'choosing')):
+        raise HTTPException(409, '请先采用一个对比回答')
+
+
 async def select_version(db, scope, chat_id, version_id):
     chat = await owned(db, scope, chat_id, lock=True)
+    await require_choice(db, chat)
     nodes = await tree(db, chat)
     if version_id not in nodes or nodes[version_id][1].role != 'assistant':
         raise HTTPException(404, '版本不存在')
@@ -134,6 +147,7 @@ async def select_version(db, scope, chat_id, version_id):
 
 async def remove_path(db, scope, chat_id, data):
     chat = await owned(db, scope, chat_id, lock=True)
+    await require_choice(db, chat)
     nodes = await tree(db, chat)
     path = chain(nodes, chat.head_id)
     if str(data.at_id) not in path:

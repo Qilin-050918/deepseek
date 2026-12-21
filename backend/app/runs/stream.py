@@ -17,16 +17,19 @@ from app.memory.context import build_context, cost
 from app.memory.models import Memory
 from app.memory.service import recall
 from app.providers.siliconflow import SiliconFlow
+from app.runs import compare
 from app.runs.models import Candidate, Citation, Run, RunEvent
 from app.runs.types import Event, RunInput
 
 
-async def record(sessions, run_id: str, kind: str, data: dict) -> Event:
+async def record(sessions, run_id: str, kind: str, data: dict, cid=None) -> Event:
     async with sessions.begin() as db:
         # 序号、正文、终态共用行锁。落败的一方返回已提交的终态，不再追加事件。
         run = await db.get(Run, run_id, with_for_update=True)
         if run.status != 'running':
             return Event.model_validate(await db.get(RunEvent, (run.id, run.seq)))
+        if len(run.body['models']) == 2:
+            return await compare.record(db, run, kind, data, cid)
         candidate = await db.scalar(select(Candidate).where(Candidate.run_id == run_id))
         answer = await db.get(MessageVersion, candidate.version_id)
         if kind == 'run.completed' and not answer.text.strip():
@@ -116,17 +119,21 @@ async def events(state, scope: Scope, run: Run, stop: asyncio.Event, temporary=N
     sessions = state.sessions
     body = run.body
 
-    async def save(kind, data):
+    dual = len(body['models']) == 2
+
+    async def save(kind, data, cid=None):
         if temporary is None:
+            if cid:
+                return await record(sessions, run.id, kind, data, cid)
             return await record(sessions, run.id, kind, data)
         if run.id not in temporary.runs:
             return Event(run_id=run.id, seq=run.seq + 1, type='run.cancelled', data={})
-        return temporary.record(run.id, kind, data)
+        return temporary.record(run.id, kind, data, cid)
 
     try:
         from app.media.images import drawing_request, generate_image
         image = body['output'] == 'image'
-        offer = not image and drawing_request(body['text'])
+        offer = not dual and not image and drawing_request(body['text'])
         if image or offer:
             started = await save('run.started', {'chat_id':run.chat_id, 'effort':'auto'})
             yield started
@@ -151,31 +158,43 @@ async def events(state, scope: Scope, run: Run, stop: asyncio.Event, temporary=N
             if delta.type == 'answer.delta':
                 yield await save('run.cancelled' if stop.is_set() else 'run.completed', {})
             return
-        route = state.catalog.for_chat(body['models'][0], body['effort'], text=body['text'])
+        request = RunInput.model_validate(body)
+        routes = compare.routes(request,state.catalog)
+        route = routes[0]
         started = await save('run.started', {'chat_id': run.chat_id, 'effort': route.effort})
         yield started
         if started.type != 'run.started':
             return
+        prefix = ''
         versions = []
         if temporary:
+            if body.get('continue_id'):
+                prefix = temporary.runs[body['continue_id']][1]['answer']
             chat, messages = temporary.chat, temporary.history.copy()
-            candidate_id = temporary.runs[run.id][1]['candidate_id']
+            saved = temporary.runs[run.id][1]
+            ids = [c['id'] for c in saved['candidates']] if dual else [saved['candidate_id']]
         else:
             async with sessions() as db:
+                if body.get('continue_id'):
+                    from app.chat.actions import prefix as read_prefix
+                    prefix = await read_prefix(db, run)
                 messages = await path(db, scope, run.chat_id, body['parent_id'], versions)
                 if body.get('regenerate_id'):
                     messages, versions = messages[:-2], versions[:-2]
                 chat = await db.get(Conversation, run.chat_id)
-                candidate_id = await db.scalar(select(Candidate.id).where(Candidate.run_id == run.id))
+                ids = [c.id for c,_ in await compare.rows(db,run)]
         provider = state.provider or SiliconFlow(state.settings.siliconflow_api_key, state.catalog)
-        ctx = TaskContext(scope, chat, run, candidate_id, Budget(), stop, provider, route, messages, state.search,
-                          temporary=temporary is not None, sessions=None if temporary else sessions, version_ids=versions)
-        if chat.kb_id and route.use_tools:
+        contexts = [TaskContext(scope, chat, run, cid, Budget(), stop, provider, choice, messages, state.search,
+                                temporary=temporary is not None, sessions=None if temporary else sessions, version_ids=versions)
+                    for cid,choice in zip(ids,routes,strict=True)]
+        ctx = contexts[0]
+        if chat.kb_id and (any(r.use_tools for r in routes)):
             from app.kb.retrieve import current, retrieve, valid_sources
             if await current(state.knowledge, ctx, chat.kb_id):
-                ctx.retrieve = lambda query: retrieve(state.knowledge, ctx, query)
-                ctx.valid_sources = lambda: valid_sources(state.knowledge, ctx)
-        if not temporary and route.use_tools:
+                for side in contexts:
+                    side.retrieve = lambda query, side=side: retrieve(state.knowledge, side, query)
+                    side.valid_sources = lambda side=side: valid_sources(state.knowledge, side)
+        if not temporary and (any(r.use_tools for r in routes)):
             async with sessions() as db:
                 enabled = await db.scalar(select(Memory.id).where(
                     Memory.user_id == scope.user_id, Memory.text.is_not(None)).limit(1))
@@ -183,10 +202,16 @@ async def events(state, scope: Scope, run: Run, stop: asyncio.Event, temporary=N
                 async def read_memory(query):
                     async with sessions() as db:
                         return await recall(db, state.vectors, scope, query)
-                ctx.recall = read_memory
-        specs = [state.catalog.models[a] for a in {route.alias, route.router_alias}]
+                for side in contexts:
+                    side.recall = read_memory
+        specs = [state.catalog.models[a] for r in routes for a in {r.alias, r.router_alias}]
         window = min(m.context_window for m in specs)
         reserved = max(m.reserved_tokens for m in specs) + cost([{'role': 'user', 'content': body['text']}])
+        continuation = []
+        if prefix:
+            continuation = [{'role':'user','content':body['text']}, {'role':'assistant','content':prefix}]
+            request = request.model_copy(update={'text':'请从中断处接着写，不要重复已有内容。'})
+            reserved += cost([continuation[1], {'role':'user','content':request.text}])
         if reserved > window:
             yield await save('run.failed', {'message': '当前问题超出模型窗口，请缩短后重试'})
             return
@@ -197,19 +222,51 @@ async def events(state, scope: Scope, run: Run, stop: asyncio.Event, temporary=N
             return
         ctx.history = await build_context(ctx, window, reserved + cost(materials))
         ctx.history = [*ctx.history, *materials]
+        if dual:
+            from copy import deepcopy
+            contexts[1].history = deepcopy(ctx.history)
+            successes = 0
+            async with aclosing(chunks(compare.compare(contexts,request),stop)) as parts:
+                async for cid,kind,data in parts:
+                    if kind == 'candidate.started' and ctx.warning:
+                        data['warning'] = ctx.warning
+                    event = await save(kind,data,cid)
+                    yield event
+                    if event.type != kind:
+                        return
+                    successes += kind == 'candidate.completed'
+            if stop.is_set():
+                yield await save('run.cancelled', {})
+            elif successes:
+                yield await save('run.completed', {})
+            else:
+                yield await save('run.failed', {'message':'两路回答均失败，请检查模型后重试'})
+            return
         if ctx.warning:
             warning = await save('context.warning', {'message': ctx.warning})
             yield warning
             if warning.type != 'context.warning':
                 return
-        source = run_single(ctx, RunInput.model_validate(body))
+        if prefix:
+            ctx.history.extend(continuation)
+            first = await save('answer.delta', {'text':prefix})
+            yield first
+            if first.type != 'answer.delta':
+                return
+        added_text = False
+        source = run_single(ctx, request)
         async with aclosing(chunks(source, stop)) as parts:
             async for part in parts:
+                if part.type == 'answer.delta' and part.data['text'].strip():
+                    added_text = True
                 event = await save(part.type, part.data)
                 if event.type != part.type:
                     stop.set()
                     break
                 yield event
+        if prefix and not added_text and not stop.is_set():
+            yield await save('run.failed', {'message':'没有收到新的续写正文，已保留原残片'})
+            return
         yield await save('run.cancelled' if stop.is_set() else 'run.completed', {})
     except MediaError as exc:
         yield await save('run.failed', {'message': str(exc)})
