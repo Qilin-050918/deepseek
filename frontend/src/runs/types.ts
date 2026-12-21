@@ -34,6 +34,8 @@ export interface RunEvent {
   data: {
     text?: string; head_id?: string; question_id?: string; message?: string; status?: string; effort?: Effort; total_tokens?: number
     alias?: string; warning?: string; unfinished?: Status
+    task_id?: string; role?: string; depends_on?: string[]; skipped?: boolean
+    generations_used?: number; tools_used?: number
     node?: string; model?: string; tool?: string; summary?: string; count?: number; elapsed_ms?: number
     image_id?: string; simulated?: boolean
     id?: number; title?: string; url?: string; file_id?: string; locator?: string

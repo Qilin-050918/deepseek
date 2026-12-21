@@ -1,6 +1,9 @@
 import type { Snapshot } from '../runs/types'
 
+export type Mode = 'single' | 'multi'
+
 export interface ChatItem {
+  mode?: Mode
   id: string
   title: string
   created_at: string
@@ -11,7 +14,7 @@ export interface ChatItem {
   model_alias?: string | null
 }
 
-export interface History { effort?: import('../api').Effort | null; id: string; kb_id?: string | null; head_id: string | null; turns: Snapshot[]; model_alias?: string | null }
+export interface History { mode?: Mode; effort?: import('../api').Effort | null; id: string; kb_id?: string | null; head_id: string | null; turns: Snapshot[]; model_alias?: string | null }
 
 function localDay(d: Date) {
   return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000

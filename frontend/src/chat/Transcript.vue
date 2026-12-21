@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
+import type { Mode } from './catalog'
 import type { Turn } from '../runs/types'
 import Citations from '../runs/Citations.vue'
 import MessageActions from './MessageActions.vue'
 import Compare from './Compare.vue'
 import RichMessage from './RichMessage.vue'
 
-const props = withDefaults(defineProps<{ autoScroll?: boolean; userId?: string; chatId?: string; turns: Turn[]; canRetry: boolean; temporary: boolean; busy: boolean }>(), {autoScroll:true})
+const props = withDefaults(defineProps<{ mode?: Mode; autoScroll?: boolean; userId?: string; chatId?: string; turns: Turn[]; canRetry: boolean; temporary: boolean; busy: boolean }>(), {autoScroll:true})
 const emit = defineEmits<{
   paint: [prompt: string]
   details: [turn: Turn]
@@ -14,11 +15,15 @@ const emit = defineEmits<{
   resume: []
   retry: []
   regenerate: []
-  fork: [turn: Turn, edit: boolean]
+  fork: [turn: Turn, edit: boolean, mode: Mode]
   remove: [id: string]
   select: [id: string]
 }>()
+const branchModes = ref<Record<string, Mode>>({})
 const log = ref<HTMLElement>()
+function fork(turn: Turn, edit: boolean) {
+  emit('fork', turn, edit, branchModes.value[turn.id] ?? props.mode ?? 'single')
+}
 const labels = { running: '正在生成…', completed: '', failed: '生成失败', cancelled: '已停止', interrupted: '生成中断' }
 let following = true
 let observer: ResizeObserver | undefined
@@ -73,8 +78,12 @@ onUnmounted(() => observer?.disconnect())
                       :temporary="temporary" :busy="busy" @details="emit('details', $event)" />
       </template>
       <fieldset v-if="(!turn.candidates || turn.adopted_id) && !temporary && turn.status === 'completed' && turn.head_id" :disabled="busy" class="actions">
-        <button v-if="turn.question_id" aria-label="编辑问题" @click="emit('fork', turn, true)">编辑并分支</button>
-        <button aria-label="从此处分支" @click="emit('fork', turn, false)">从此处分支</button>
+        <select aria-label="分支模式" :value="branchModes[turn.id] ?? mode ?? 'single'"
+                @change="branchModes[turn.id] = ($event.target as HTMLSelectElement).value as Mode">
+          <option value="single">单智能体分支</option><option value="multi">多智能体分支</option>
+        </select>
+        <button v-if="turn.question_id" aria-label="编辑问题" @click="fork(turn, true)">编辑并分支</button>
+        <button aria-label="从此处分支" @click="fork(turn, false)">从此处分支</button>
         <button v-if="i === turns.length - 1 && turn.input.output !== 'image'" :disabled="!canRetry" @click="emit('regenerate')">重新回答</button>
         <select v-if="turn.versions && turn.versions.length > 1" aria-label="回答版本" :value="turn.head_id"
                 @change="emit('select', ($event.target as HTMLSelectElement).value)">
