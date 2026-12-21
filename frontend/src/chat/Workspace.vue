@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import Preferences from '../settings/Preferences.vue'
+import { usePreferences } from '../settings/store'
 import Composer from './Composer.vue'
+import { confirmRemoval } from './removal'
 import Transcript from './Transcript.vue'
 import TracePanel from '../runs/TracePanel.vue'
 import { useRuns } from '../runs/store'
 import { useRouter } from 'vue-router'
-import { api, errorMessage, getHealth, post, previewModel, type ModelInfo, type ModelPreview, type ModelSelection } from '../api'
+import { api, errorMessage, getHealth, post, previewModel, type Effort, type ModelInfo, type ModelPreview, type ModelSelection } from '../api'
 import ModelPicker from './ModelPicker.vue'
 import Memories from '../library/Memories.vue'
 import Knowledge from '../library/Knowledge.vue'
@@ -14,7 +17,7 @@ const kb = ref('')
 import { useSession } from '../auth/session'
 import Sidebar from './Sidebar.vue'
 import { restoreLast, type History } from './catalog'
-import type { Drawing, Turn } from '../runs/types'
+import { compareReady, canContinue, sideTurn, type Drawing, type Turn } from '../runs/types'
 import Paint from '../library/Paint.vue'
 
 const painting = ref<{ prompt: string; chat: string; temporary: boolean } | null>(null)
@@ -23,6 +26,9 @@ const memoriesOpen = ref(false)
 const sidebar = ref<InstanceType<typeof Sidebar>>()
 const models = ref<ModelInfo[]>([])
 const bound = ref('')
+const boundEffort = ref<Effort>()
+const resetKey = ref(0)
+const settingsOpen = ref(false)
 
 const session = useSession()
 const router = useRouter()
@@ -46,21 +52,33 @@ onMounted(checkConnection)
 
 const historyOpen = ref(window.innerWidth >= 1000)
 const traceOpen = ref(false)
+const detail = ref<Turn>()
+function details(turn: Turn) {
+  detail.value = turn
+  traceOpen.value = true
+}
 const selection = ref<ModelSelection | null>(null)
 const preview = ref<ModelPreview | null>(null)
 const noticeOpen = ref(false)
 const checkingModel = ref(false)
 const previewError = ref('')
+const second = ref('')
+const secondPreview = ref<ModelPreview | null>(null)
+const accepted = ref(false)
+watch(second, resetConsent)
 
 function resetConsent() {
   noticeOpen.value = false
   preview.value = null
+  secondPreview.value = null
+  accepted.value = false
   previewError.value = ''
 }
 
 function selectModel(value: ModelSelection | null) {
   resetConsent()
   selection.value = value
+  second.value = ''
 }
 
 async function confirmModel() {
@@ -69,9 +87,13 @@ async function confirmModel() {
   checkingModel.value = true
   previewError.value = ''
   try {
+    const other = second.value
     const result = await previewModel(chosen)
+    const alternate = other ? await previewModel({alias:other,effort:chosen.effort}) : null
+    if (other !== second.value) return
     // 预检可能比切换模型更慢，旧结果不能为新选项授权。
     if (chosen === selection.value && noticeOpen.value) {
+      secondPreview.value = alternate
       preview.value = result
       noticeOpen.value = false
     }
@@ -85,10 +107,21 @@ async function confirmModel() {
 const draft = ref('')
 const input = ref<InstanceType<typeof Composer>>()
 const runs = useRuns(session.user!.id)
+watch(() => runs.current, () => { detail.value = undefined }, { flush:'sync' })
 const started = computed(() => runs.turns.length > 0)
-const ready = computed(() => !!preview.value && !pending.value && !runs.busy && !noticeOpen.value && !checkingModel.value)
+const unlocked = computed(() => canContinue(runs.current))
+const ready = computed(() => unlocked.value && (!second.value || (secondPreview.value?.answer === second.value &&
+  compareReady(selection.value?.alias ?? '', second.value, accepted.value))) && !!preview.value && !pending.value && !runs.busy && !noticeOpen.value && !checkingModel.value)
 
 const owner = session.user!.id
+const {prefs,theme,save,hydrate,warning} = usePreferences(owner)
+function applyPanel() { traceOpen.value = window.innerWidth >= 1180 && prefs.value.trace_open }
+function resize() {
+  if (window.innerWidth < 1180) traceOpen.value = false
+  if (window.innerWidth < 1000) historyOpen.value = false
+}
+onMounted(() => window.addEventListener('resize', resize))
+onUnmounted(() => window.removeEventListener('resize', resize))
 const lastKey = `last-chat:${owner}`
 
 async function load(id: string): Promise<History> {
@@ -100,36 +133,52 @@ async function load(id: string): Promise<History> {
 }
 
 function display(data: History) {
+  if (runs.chatId !== data.id) {
+    resetKey.value++
+    draft.value = ''
+  }
   runs.loadHistory(data.id, data.turns, data.head_id)
   bound.value = data.model_alias ?? ''
+  boundEffort.value = data.effort ?? undefined
   kb.value = data.kb_id ?? ''
   localStorage.setItem(lastKey, data.id)
-  draft.value = ''
   error.value = ''
 }
 
+let waitingForRestore = false
+async function restorePath() {
+  const last = runs.chatId || localStorage.getItem(lastKey)
+  const data = await restoreLast(last, load)
+  if (!data) {
+    localStorage.removeItem(lastKey)
+    runs.selectChat('')
+    return
+  }
+  const incomplete = runs.turns.filter(t => t.status !== 'completed')
+  display(data)
+  // 待采用组沿用父轮 head_id，不能覆盖父轮的位置或让失败尝试排在其后。
+  const positions = new Map<string | null, number>([[null,0]])
+  data.turns.forEach((row,i) => {
+    if (row.head_id && canContinue(row)) positions.set(row.head_id,i+1)
+  })
+  for (const turn of incomplete.reverse()) {
+    const position = positions.get(turn.input.parent_id)
+    if (position !== undefined) runs.turns.splice(position, 0, turn)
+  }
+}
+watch(() => runs.busy, busy => {
+  if (!busy && waitingForRestore) {
+    waitingForRestore = false
+    if (runs.chatId) void navigate(restorePath)
+  }
+})
 onMounted(async () => {
   pending.value = true
   try {
-    await runs.restore()
-    if (!runs.error && !runs.busy) {
-      const last = runs.chatId || localStorage.getItem(lastKey)
-      const data = await restoreLast(last, load)
-      if (data) {
-        const incomplete = runs.turns.filter(t => t.status !== 'completed')
-        display(data)
-        // 服务端父链决定已完成版本；只为仍在当前路径上的未完成尝试补回状态。
-        const positions = new Map(data.turns.map((row, i) => [row.head_id, i + 1]))
-        positions.set(null, 0)
-        for (const turn of incomplete.reverse()) {
-          const position = positions.get(turn.input.parent_id)
-          if (position !== undefined) runs.turns.splice(position, 0, turn)
-        }
-      } else {
-        localStorage.removeItem(lastKey)
-        runs.selectChat('')
-      }
-    }
+    await Promise.all([runs.restore(), hydrate()])
+    applyPanel()
+    if (runs.busy) waitingForRestore = true
+    else await restorePath()
   } catch (cause) {
     error.value = errorMessage(cause)
   } finally {
@@ -176,9 +225,7 @@ function selectVersion(id: string) {
 function removePath(id: string) {
   return navigate(async () => {
     const path = `/conversations/${runs.chatId}/remove-path`
-    const { affected_ids } = await post<{ affected_ids: string[] }>(path, { at_id: id }, owner)
-    if (!window.confirm(`将永久删除选中路径中的 ${affected_ids.length} 条消息，包括受影响的后续内容。确定删除？`)) return
-    await post(path, { at_id: id, expected: affected_ids }, owner)
+    if (!await confirmRemoval(id, data => post(path, data, owner))) return
     display(await load(runs.chatId))
   })
 }
@@ -191,10 +238,39 @@ function removed(ids: string[]) {
   session.chats = session.chats.filter(chat => !ids.includes(chat.id))
 }
 function bind(id: string, alias: string) {
-  if (id === runs.chatId) bound.value = alias
+  if (id === runs.chatId) {
+    bound.value = alias
+    boundEffort.value = undefined
+    resetKey.value++
+  }
+}
+function pinSelection() {
+  const chosen = selection.value
+  if (!chosen || !runs.chatId) return
+  return navigate(async () => {
+    await post(`/conversations/${runs.chatId}/update`, {model_alias:chosen.alias,effort:chosen.effort},owner)
+    bound.value = chosen.alias
+    boundEffort.value = chosen.effort
+    await sidebar.value?.reload()
+  })
 }
 
-async function send(retry = false, regenerate = false, ids: string[] = [], vision = false) {
+async function adopt(cid: string) {
+  if (pending.value || runs.busy) return
+  pending.value = true
+  try {
+    await runs.adopt(cid)
+    detail.value = undefined
+    if (!runs.temporary) display(await load(runs.chatId))
+  } catch (cause) { error.value = errorMessage(cause) }
+  finally { pending.value = false }
+}
+const traceTurn = computed(() => {
+  const turn = runs.current
+  const side = turn?.candidates?.find(c => c.id === (turn.adopted_id ?? turn.candidates?.[0].id))
+  return detail.value ?? (turn && side ? sideTurn(turn,side) : turn)
+})
+async function send(retry = false, regenerate = false, ids: string[] = [], vision = false, resume = false) {
   const text = retry ? runs.current?.input.text : draft.value
   const chosen = selection.value
   if (!ready.value || !text?.trim() || !chosen) return
@@ -206,16 +282,20 @@ async function send(retry = false, regenerate = false, ids: string[] = [], visio
       runs.selectChat(session.chats[0].id)
     }
     // 创建会话期间切换了选项时，必须重新确认。
-    if (chosen !== selection.value || !preview.value) return
+    if (chosen !== selection.value || !preview.value || (retry && second.value)) return
+    const other = second.value
+    accepted.value = false
     if (!retry && draft.value === text) draft.value = ''
     const regenerateId = regenerate ? runs.headId : retry ? runs.current?.input.regenerate_id : undefined
     await runs.send(runs.chatId, {
       request_id: crypto.randomUUID(), text, parent_id: runs.headId,
+      continue_id: resume ? runs.current?.id : undefined,
       regenerate_id: regenerateId ?? undefined,
       attachment_ids: retry ? runs.current?.input.attachment_ids : ids,
       kb_id: kb.value || null,
       vision_confirmed: !retry && vision,
-      models: [chosen.alias], effort: chosen.effort, confirmed: true,
+      compare_confirmed: other ? true : undefined,
+      models: other ? [chosen.alias, other] : [chosen.alias], effort: chosen.effort, confirmed: true,
     })
     if (!retry && runs.current?.id) input.value?.clear()
     if (!runs.temporary && runs.current?.id) {
@@ -232,7 +312,7 @@ async function send(retry = false, regenerate = false, ids: string[] = [], visio
 
 watch(() => [runs.chatId, runs.temporary], () => { painting.value = null }, { flush: 'sync' })
 function openPaint(text: string) {
-  if (!pending.value && !runs.busy) painting.value = { prompt: text, chat: runs.chatId, temporary: runs.temporary }
+  if (unlocked.value && !pending.value && !runs.busy) painting.value = { prompt: text, chat: runs.chatId, temporary: runs.temporary }
 }
 async function draw(payload: Drawing) {
   if (!painting.value || pending.value || runs.busy || painting.value.chat !== runs.chatId ||
@@ -267,6 +347,9 @@ async function toggleTemporary() {
       const chat = await post<{ id: string }>('/conversations', { temporary: true }, session.user!.id)
       runs.selectChat(chat.id, true)
     }
+    resetKey.value++
+    boundEffort.value = undefined
+    bound.value = second.value = ''
     kb.value = ''
     draft.value = ''
     resetConsent()
@@ -286,8 +369,9 @@ async function newChat() {
     await session.createChat()
     runs.selectChat(session.chats[0].id)
     localStorage.setItem(lastKey, runs.chatId)
+    resetKey.value++
+    boundEffort.value = undefined
     bound.value = kb.value = ''
-    kb.value = ''
     draft.value = ''
     input.value?.focus()
     await sidebar.value?.reload()
@@ -314,7 +398,9 @@ async function logout() {
 </script>
 
 <template>
-  <div class="workspace">
+  <div class="workspace" :data-theme="theme" :data-layout="prefs.layout" :data-code="prefs.code_theme" :data-accent="prefs.accent"
+       :style="{'--font-size':prefs.font_size+'px','--width':prefs.width+'px'}">
+    <Preferences v-if="settingsOpen" :current="prefs" :models="models" :save="save" @close="settingsOpen=false" @saved="settingsOpen=false; applyPanel()" />
     <svg width="0" height="0" aria-hidden="true" class="symbols">
       <symbol id="boat" viewBox="0 0 64 64">
         <path fill="#85c7ff" d="M9 35 33 5l-5 31Z" />
@@ -324,7 +410,7 @@ async function logout() {
         <path fill="none" stroke="#4485ff" stroke-width="3" stroke-linecap="round" d="M13 57q9-3 19 0t19 0" />
       </symbol>
     </svg>
-    <aside :inert="!!painting" v-if="historyOpen" id="history" aria-label="历史会话">
+    <aside :inert="!!painting || settingsOpen" v-if="historyOpen" id="history" aria-label="历史会话">
       <div class="brand">
         <svg aria-hidden="true"><use href="#boat" /></svg>知舟
       </div>
@@ -337,7 +423,7 @@ async function logout() {
       <Sidebar v-if="!runs.temporary" ref="sidebar" :user-id="owner" :active="runs.chatId" :models="models"
                :disabled="pending || runs.busy" @open="openChat" @removed="removed" @bind="bind" />
     </aside>
-    <main :inert="!!painting">
+    <main :inert="!!painting || settingsOpen">
       <header>
         <button aria-label="切换历史栏" title="切换历史栏" aria-controls="history"
                 :aria-expanded="historyOpen" @click="historyOpen = !historyOpen">
@@ -365,15 +451,18 @@ async function logout() {
           </svg>
           执行过程
         </button>
+        <button :disabled="pending" aria-label="个人设置" @click="settingsOpen=true">设置</button>
         <span class="username" :title="session.user?.username">{{ session.user?.username }}</span>
         <button aria-label="退出登录" :disabled="pending" @click="logout">退出登录</button>
       </header>
+      <p role="status" v-if="warning">{{ warning }}</p>
       <p v-if="runs.temporary" role="status" class="model-note">临时对话不保存到历史，刷新后不恢复，空闲 30 分钟自动清理。</p>
       <div v-if="error || runs.error" role="alert">
         {{ error || runs.error }}
         <button v-if="runs.error" aria-label="重新查询" @click="runs.restore()">重新查询</button>
       </div>
-      <Transcript v-if="started" :turns="runs.turns" :can-retry="ready" :busy="pending || runs.busy"
+      <Transcript :auto-scroll="prefs.auto_scroll" :key="runs.chatId" :user-id="owner" :chat-id="runs.chatId" @details="details" @resume="send(true,false,[],false,true)"
+                  v-if="started" :turns="runs.turns" :can-retry="ready && !second" @adopt="adopt" :busy="pending || runs.busy"
                   :temporary="runs.temporary" @retry="send(true)" @regenerate="send(true, true)"
                   @paint="openPaint" @fork="fork" @select="selectVersion" @remove="removePath" />
       <section :class="started ? 'bottom' : 'welcome'" :data-position="started ? 'bottom' : 'center'" aria-label="消息输入区">
@@ -387,17 +476,25 @@ async function logout() {
         <h1 id="greeting">你好，我是<span>知舟</span></h1>
         <p>今天想聊点什么？</p>
         </template>
-        <Composer ref="input" v-model="draft" :ready="ready && !!draft.trim()"
+        <Composer ref="input" :shortcut="prefs.shortcut" v-model="draft" :ready="ready && !!draft.trim()"
                   :running="runs.current?.status === 'running'" :can-stop="!!runs.current?.id"
                   :stopping="runs.stopping" :user-id="owner" :chat-id="runs.chatId"
                   :vision-model="preview?.vision_model" @send="(ids, vision) => send(false, false, ids, vision)" @stop="runs.stop()">
           <button class="paint-link" aria-label="生图" :disabled="pending || runs.busy" @click="openPaint(draft)">生图</button>
           <Knowledge :key="runs.chatId" v-model="kb" :user-id="owner" :chat-id="runs.chatId"
                      :temporary="runs.temporary" :disabled="pending || runs.busy" />
-          <ModelPicker :bound="bound" @loaded="models = $event" @change="selectModel" />
+          <select v-if="models.filter(m=>m.enabled).length>1 && selection" v-model="second" aria-label="对比模型" :disabled="pending || runs.busy">
+            <option value="">单模型</option>
+            <option v-for="m in models.filter(m=>m.enabled && m.alias!==selection?.alias)" :key="m.alias" :value="m.alias">对比 {{ m.label }}</option>
+          </select>
+          <button v-if="runs.chatId && !runs.temporary && selection && !second" :disabled="pending || runs.busy" @click="pinSelection">
+            {{ bound===selection.alias && boundEffort===selection.effort ? '已固定模型和档位' : '固定到本会话' }}
+          </button>
+          <ModelPicker :bound="bound" :bound-effort="boundEffort" :reset-key="resetKey" :default-model="prefs.default_model" :default-effort="prefs.effort" @loaded="models = $event" @change="selectModel" />
         </Composer>
         <div class="model-note">
-          <span id="draft-note">{{ preview ? 'Ctrl + Enter 发送' : selection ? '发送前请先确认调用说明' : '当前仅可编辑草稿，暂不发送消息' }}</span>
+          <label v-if="second && secondPreview"><input type="checkbox" v-model="accepted">确认本轮两路调用，分别计费（{{ secondPreview.answer }}<template> · 决策 {{ secondPreview.router }}</template>）</label>
+          <span id="draft-note">{{ preview ? (prefs.shortcut==='enter' ? 'Enter 发送 · Shift + Enter 换行' : 'Ctrl + Enter 发送') : selection ? '发送前请先确认调用说明' : '当前仅可编辑草稿，暂不发送消息' }}</span>
           <button type="button" aria-controls="model-notice" :aria-expanded="noticeOpen"
                   :disabled="checkingModel" @click="noticeOpen = !noticeOpen">调用说明</button>
           <span v-if="preview" role="status">
@@ -408,6 +505,7 @@ async function logout() {
         </div>
         <div v-if="noticeOpen" id="model-notice">
           <strong>外部模型调用说明</strong>
+          <p v-if="second">对比将把相同上下文交给两个模型，每路独立调用、独立计费。仅支持文本回答。</p>
           <p>实际发送消息时，后端会将问题和必要的对话上下文发给硅基流动，可能按模型和用量产生费用。请勿输入密码、密钥或其他敏感信息。</p>
           <p>普通对话可按需读取你主动保存的记忆，相关内容会随上下文发给模型。记忆索引在本机计算，临时对话不读写长期记忆。</p>
           <p>附件和知识库索引在本机处理。发送后，附件原文或相关节选、所选库命中的片段会随问题发给模型。临时会话也适用。</p>
@@ -423,15 +521,15 @@ async function logout() {
         </div>
       </section>
     </main>
-    <Memories v-if="memoriesOpen && session.user && !runs.temporary" :user-id="session.user.id" @close="memoriesOpen = false" />
     <Paint v-if="painting" :user-id="owner" :prompt="painting.prompt" :temporary="painting.temporary"
            @close="painting = null" @generate="draw" />
-    <TracePanel :inert="!!painting" v-if="traceOpen" :turn="runs.current" />
+    <Memories v-if="memoriesOpen && session.user && !runs.temporary" :user-id="session.user.id" @close="memoriesOpen = false" />
+    <TracePanel :inert="!!painting || settingsOpen" v-if="traceOpen" :turn="traceTurn" />
   </div>
 </template>
 
 <style scoped lang="scss">
-.bottom { width: min(736px, 88%); margin: 0 auto 20px; max-height: 64vh; overflow-y: auto; padding: 6px; }
+.bottom { width: min(var(--width), 92%); margin: 0 auto 20px; max-height: 64vh; overflow-y: auto; padding: 6px; }
 .model-note {
   margin-top: 10px;
   display: flex;

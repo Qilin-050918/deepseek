@@ -281,3 +281,36 @@ test('t07_08 多轮刷新恢复失败记录、成功回答与实际用量', asyn
   expect(next.wrapper.get('#trace').text()).not.toContain('未提供')
   expect(fetch).toHaveBeenCalledTimes(2)
 })
+
+const prior = {...snapshot,id:'p',status:'completed',head_id:'v'}
+const failedAttempt = {...snapshot,id:'failed',status:'failed',head_id:'v',input:{...snapshot.input,request_id:'f',parent_id:'v'}}
+const group = {...snapshot,id:'group',status:'completed',head_id:'v',input:{...snapshot.input,request_id:'g',parent_id:'v',models:['local','b']},
+  candidates:[{id:'a',alias:'local',status:'completed',answer:'甲'},{id:'b',alias:'b',status:'completed',answer:'乙'}]}
+test.each([true,false])('刷新待采用对比，保留追问并选对组，前面有失败尝试：%s',async withFailure=>{
+  sessionStorage.setItem('active-run:u1',JSON.stringify({chat:'chat',ids:withFailure?['p','failed','group']:['p','group']}))
+  let chosen=false
+  const adopted={...group,adopted_id:'b',answer:'乙',head_id:'chosen'}
+  const {wrapper,calls}=await page(path=>{
+    if(path==='/api/runs/group/adopt/b') {chosen=true;return adopted}
+    if(path==='/api/conversations/chat/history') return {id:'chat',turns:[prior,chosen?adopted:group],head_id:chosen?'chosen':'v'}
+    return [prior,failedAttempt,group].find(row=>path==='/api/runs/'+row.id)
+  })
+  await wrapper.get('textarea').setValue('追问草稿')
+  await wrapper.get('[aria-label="采用 b"]').trigger('click')
+  await flushPromises()
+  expect(calls.filter(c=>c.includes('/adopt/'))).toEqual(['post /api/runs/group/adopt/b'])
+  expect(wrapper.get('textarea').element.value).toBe('追问草稿')
+})
+test('刷新遇到运行中，轮询结束恢复会话固定档位',async()=>{
+  sessionStorage.setItem('active-run:u1',JSON.stringify({chat:'chat',ids:['r1']}))
+  let n=0
+  const {wrapper}=await page(path=>{
+    if(path==='/api/models') return {models:[{alias:'local',enabled:true,efforts:['auto']},{alias:'b',enabled:true,efforts:['auto','high']}]}
+    if(path==='/api/runs/r1')return {...snapshot,status:n++===0?'running':'cancelled'}
+    if(path==='/api/conversations/chat/history')return {id:'chat',turns:[],head_id:null,model_alias:'b',effort:'high'}
+  })
+  await vi.waitFor(()=>expect(n).toBe(2),{timeout:2500})
+  await flushPromises()
+  expect((wrapper.get('[aria-label=选择模型]').element as HTMLSelectElement).value).toBe('b')
+  expect((wrapper.get('[aria-label=思考强度]').element as HTMLSelectElement).value).toBe('high')
+})

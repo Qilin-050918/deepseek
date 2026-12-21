@@ -21,6 +21,7 @@ beforeEach(() => {
   request.mockReset().mockImplementation(respondOk)
   api.defaults.adapter = async config => {
     const ok = { config, status: 200, statusText: 'OK', headers: {} }
+    if (config.url === '/preferences') return { ...ok, data:{} }
     if (config.url === '/models') return { ...ok, data: { models: [] } }
     if (config.url === '/conversations' && config.method === 'get') return { ...ok, data: { items: [] } }
     return request(config)

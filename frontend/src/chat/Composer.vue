@@ -3,13 +3,21 @@ import { computed, ref, watch } from 'vue'
 import Uploads from '../library/Uploads.vue'
 
 const draft = defineModel<string>({ required: true })
-const props = defineProps<{ userId: string; chatId: string; visionModel?: string; ready: boolean; running: boolean; canStop: boolean; stopping: boolean }>()
+const props = defineProps<{ shortcut?: 'enter'|'ctrl-enter'; userId: string; chatId: string; visionModel?: string; ready: boolean; running: boolean; canStop: boolean; stopping: boolean }>()
 const emit = defineEmits<{ send: [ids: string[], vision?: boolean]; stop: [] }>()
 const input = ref<HTMLTextAreaElement>()
 const uploads = ref<InstanceType<typeof Uploads>>()
 const enabled = computed(() => props.ready && !props.running && !uploads.value?.blocked)
 const vision = ref(false)
 watch(() => [props.visionModel, uploads.value?.pictures.join(',')], () => { vision.value = false })
+const composing = ref(false)
+function keydown(event: KeyboardEvent) {
+  if (event.key !== 'Enter' || event.isComposing || composing.value || event.keyCode === 229 || event.repeat ||
+      event.metaKey || event.shiftKey || event.altKey) return
+  if (event.ctrlKey !== (props.shortcut !== 'enter')) return
+  event.preventDefault()
+  send()
+}
 function send() {
   if (!enabled.value) return
   const ids = uploads.value?.ids ?? []
@@ -29,7 +37,7 @@ defineExpose({ focus: () => input.value?.focus(), clear: () => uploads.value?.cl
       <span v-else>当前只使用本地 OCR 与图片信息，预检后可查看视觉模型能力。</span>
     </div>
     <textarea ref="input" v-model="draft" rows="3" maxlength="32000" aria-label="输入消息"
-              placeholder="在这里输入消息…" @paste="uploads?.paste($event)" @keydown.ctrl.enter.prevent="send"></textarea>
+              placeholder="在这里输入消息…" @paste="uploads?.paste($event)" @compositionstart="composing=true" @compositionend="composing=false" @keydown="keydown"></textarea>
     <div class="tools">
       <slot />
       <button v-if="running" class="stop" aria-label="停止生成" :disabled="!canStop || stopping" @click="emit('stop')">

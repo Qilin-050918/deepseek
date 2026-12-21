@@ -11,8 +11,9 @@ interface Bookmark {
 
 function fromSnapshot(data: Snapshot): Turn {
   return {
-    id: data.id, input: data.input, status: data.status, effort: data.effort,
-    answers: { [data.candidate_id]: data.answer }, error: data.error ?? undefined,
+    candidates: data.candidates, adopted_id:data.adopted_id,
+    id: data.id, feedback: data.feedback, input: data.input, status: data.status, effort: data.effort,
+    answers: data.candidates ? Object.fromEntries(data.candidates.map(c => [c.id,c.answer])) : { [data.candidate_id]: data.answer }, error: data.error ?? undefined,
     head_id: data.head_id, question_id: data.question_id, versions: data.versions,
     tokens: data.usage?.total_tokens, trace: data.trace ?? [],
   }
@@ -164,8 +165,24 @@ export function useRuns(userId: string) {
         }
         if (event.type === 'run.started') turn.effort = event.data.effort
         if (event.type === 'answer.delta') appendDelta(turn.answers, event)
+        if (event.type === 'candidate.started' && event.candidate_id && event.data.alias) {
+          turn.candidates ??= []
+          turn.candidates.push({ id:event.candidate_id, alias:event.data.alias, status:'running', answer:'', effort:event.data.effort, trace:[] })
+        }
+        const side = turn.candidates?.find(c => c.id === event.candidate_id)
+        if (side) {
+          if (event.type === 'answer.delta') side.answer = turn.answers[side.id]
+          if (event.type === 'usage') side.usage = event.data
+          if (event.type === 'candidate.completed' || event.type === 'candidate.failed') {
+            side.status = event.type === 'candidate.completed' ? 'completed' : 'failed'
+            side.elapsed_ms = event.data.elapsed_ms
+          }
+          if (event.data.warning) side.trace?.push({...event,type:'context.warning',data:{message:event.data.warning}})
+          if (event.type.startsWith('node.') || event.type.startsWith('tool.') || event.type === 'citation') side.trace?.push(event)
+          continue
+        }
         if (event.type === 'usage') turn.tokens = event.data.total_tokens
-        if (['image', 'image.confirmation_needed', 'context.warning', 'citation'].includes(event.type) || event.type.startsWith('node.') || event.type.startsWith('tool.')) {
+        if (['image','image.confirmation_needed','context.warning','citation'].includes(event.type) || event.type.startsWith('node.') || event.type.startsWith('tool.')) {
           turn.trace ??= []
           turn.trace.push(event)
         }
@@ -179,7 +196,10 @@ export function useRuns(userId: string) {
           turn.status = event.data.status === 'interrupted' ? 'interrupted' : 'failed'
           turn.error = event.data.message || '生成失败，请重试'
         }
-        if (turn.status !== 'running') return
+        if (turn.status !== 'running') {
+          for (const side of turn.candidates ?? []) if (side.status === 'running') side.status = event.data.unfinished ?? turn.status
+          return
+        }
       }
       throw new Error('连接提前结束')
     } catch {
@@ -192,6 +212,13 @@ export function useRuns(userId: string) {
     } finally {
       if (reader === controller) reader = undefined
     }
+  }
+
+  async function adopt(cid: string) {
+    const turn = turns.value.find(t => !t.adopted_id && t.candidates?.some(side => side.id === cid))
+    if (!turn || busy.value || turn.status !== 'completed') return
+    const snapshot = await post<Snapshot>(`/runs/${turn.id}/adopt/${cid}`, undefined, userId)
+    if (turns.value.includes(turn)) apply(snapshot, turn)
   }
 
   async function stop() {
@@ -225,5 +252,5 @@ export function useRuns(userId: string) {
     // 已完成的历史可从所选版本链整体恢复，不保留可能过时的运行编号。
   }
 
-  return reactive({ temporary, chatId, headId, turns, current, busy, stopping, error, send, stop, restore, selectChat, loadHistory })
+  return reactive({ temporary, chatId, headId, turns, current, busy, stopping, error, send, stop, adopt, restore, selectChat, loadHistory })
 }
