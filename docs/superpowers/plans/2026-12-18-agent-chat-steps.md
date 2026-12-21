@@ -363,55 +363,57 @@
 
 前置：T07。V:render。
 
-- [ ] T21.01 V Markdown 标题、列表、表格 → `expect(root.querySelectorAll('h2,ul,table')).toHaveLength(3)`。
-- [ ] T21.02 V 代码围栏尚未闭合 → `expect(partial.textContent).toContain('const')`；补齐后只生成一个高亮代码块。
-- [ ] T21.03 V 公式与 Mermaid 分别渲染两次 → `expect(renderedCount).toBe(1)`，不重复挂载。
-- [ ] T21.04 V 传入不可信 HTML、事件属性和外部资源 → `expect(root.querySelector('script,iframe,[onload],[onclick]')).toBeNull()`，外部请求为 0。
-- [ ] T21.05 V 复制代码 → `expect(clipboard).toBe(originalCode)`，不含语言标识、行号和按钮文本。
-- [ ] T21.06 V 折叠再展开长代码 → `expect(expandedCode).toBe(originalCode)`，宽内容只在块内滚动。
-- [ ] T21.07 V 下载代码 → `expect(fileName).toBe('snippet.py')`，未知语言用安全文本扩展名。
+- [x] T21.01 V Markdown 标题、列表、表格 → `expect(root.querySelectorAll('h2,ul,table')).toHaveLength(3)`。
+- [x] T21.02 V 代码围栏尚未闭合 → `expect(partial.textContent).toContain('const')`；补齐后只生成一个高亮代码块。
+- [x] T21.03 V 公式与 Mermaid 分别渲染两次 → `expect(renderedCount).toBe(1)`，不重复挂载。
+- [x] T21.04 V 传入不可信 HTML、事件属性和外部资源 → `expect(root.querySelector('script,iframe,[onload],[onclick]')).toBeNull()`，外部请求为 0。
+- [x] T21.05 V 复制代码 → `expect(clipboard).toBe(originalCode)`，不含语言标识、行号和按钮文本。
+- [x] T21.06 V 折叠再展开长代码 → `expect(expandedCode).toBe(originalCode)`，宽内容只在块内滚动。
+- [x] T21.07 V 下载代码 → `expect(fileName).toBe('snippet.py')`，未知语言用安全文本扩展名。
 
 ### T22 · 消息操作与朗读
 
 前置：T10、T13、T21。P:actions，V:actions。
 
-- [ ] T22.01 V 复制整条回答 → `expect(clipboard).toBe(visibleAnswer)`，不包含工具调试信息。
-- [ ] T22.02 P 主动续写中断回答 → `assert continuation_prefix==partial_text`，普通新问题不继承该残片。
-- [ ] T22.03 P 切换模型重新回答 → `assert new_model!=old_model and previous_version_unchanged`。
-- [ ] T22.04 P 先点赞再点踩 → `assert reactions==['down']`，同一用户同一回答只保留一个反馈。
-- [ ] T22.05 P 收藏一条回答 → `assert favorite_ids==[message_id] and not chat_favorited`。
-- [ ] T22.06 V 选择旧版本后打开详情 → `expect(traceRunId).toBe(selectedVersion.run_id)`。
-- [ ] T22.07 V 删除预览中点击取消 → `expect(deleteCalls).toBe(0)`。
-- [ ] T22.08 V 本地中文语音可用时朗读并切换会话 → `expect(stopCalls).toBe(1)`。
-- [ ] T22.09 V 缺少本地中文语音 → `expect(speakLocal('你好')).toBe(false)`，外发次数为 0。
+- [x] T22.01 V 复制整条回答 → `expect(clipboard).toBe(visibleAnswer)`，不包含工具调试信息。
+- [x] T22.02 P 主动续写中断回答 → `assert continuation_prefix==partial_text`，普通新问题不继承该残片。
+- [x] T22.03 P 切换模型重新回答 → `assert new_model!=old_model and previous_version_unchanged`。
+- [x] T22.04 P 先点赞再点踩 → `assert reactions==['down']`，同一用户同一回答只保留一个反馈。
+- [x] T22.05 P 收藏一条回答 → `assert favorite_ids==[message_id] and not chat_favorited`。
+- [x] T22.06 V 选择旧版本后打开详情 → `expect(traceRunId).toBe(selectedVersion.run_id)`。
+- [x] T22.07 V 删除预览中点击取消 → `expect(deleteCalls).toBe(0)`。
+- [x] T22.08 V 本地中文语音可用时朗读并切换会话 → `expect(stopCalls).toBe(1)`。
+- [x] T22.09 V 缺少本地中文语音 → `expect(speakLocal('你好')).toBe(false)`，外发次数为 0。
 
 ### T23 · 双模型独立候选
 
 前置：T06–T08、T10、T20。P:compare，V:compare。
 
-- [ ] T23.01 V 选择两个不同模型未确认费用提示 → `expect(submissions).toBe(0)`。
-- [ ] T23.02 P 选择两个相同别名或图片输出 → `assert status==422 and calls==0`。
-- [ ] T23.03 P 两个模型收到同一问题 → `assert input_hash_a==input_hash_b and checkpoint_a!=checkpoint_b`。
-- [ ] T23.04 P A 先失败、B 后成功 → `assert statuses==['failed','completed'] and terminal_count==1`，组结果为成功。
-- [ ] T23.05 V 仅 B 成功时 → `expect(canContinueBeforeChoice).toBe(false)`，仍展示 B 的用量和正文。
-- [ ] T23.06 P 采用 B 后追问 → `assert next_messages==selected_b_path`，不夹带 A 或其他版本。
-- [ ] T23.07 P 两侧都要求执行写操作 → `assert image_calls==memory_writes==0`，只读检索仍可执行。
-- [ ] T23.08 P 取消组 → `assert running_candidates==0 and group_terminal_count==1`。
-- [ ] T23.09 P 两侧均失败 → `assert group_status=='failed' and adoptable==[]`，不自动重试。
+- [x] T23.01 V 选择两个不同模型未确认费用提示 → `expect(submissions).toBe(0)`。
+- [x] T23.02 P 选择两个相同别名或图片输出 → `assert status==422 and calls==0`。
+- [x] T23.03 P 两个模型收到同一问题 → `assert input_hash_a==input_hash_b and checkpoint_a!=checkpoint_b`。
+- [x] T23.04 P A 先失败、B 后成功 → `assert statuses==['failed','completed'] and terminal_count==1`，组结果为成功。
+- [x] T23.05 V 仅 B 成功时 → `expect(canContinueBeforeChoice).toBe(false)`，仍展示 B 的用量和正文。
+- [x] T23.06 P 采用 B 后追问 → `assert next_messages==selected_b_path`，不夹带 A 或其他版本。
+- [x] T23.07 P 两侧都要求执行写操作 → `assert image_calls==memory_writes==0`，只读检索仍可执行。
+- [x] T23.08 P 取消组 → `assert running_candidates==0 and group_terminal_count==1`。
+- [x] T23.09 P 两侧均失败 → `assert group_status=='failed' and adoptable==[]`，不自动重试。
 
 ### T24 · 个性化和 PC 窗口
 
 前置：T04、T07、T21–T23。P:preferences，V:preferences。
 
-- [ ] T24.01 P 同账号另一台电脑恢复设置 → `assert other_pc==saved and other_user!=saved`。
-- [ ] T24.02 V 浅色、深色、跟随系统分别触发系统变化 → `expect(actualTheme).toBe(expectedTheme)`，只在跟随时改变。
-- [ ] T24.03 V 逐项修改主题色、字号、内容宽度、气泡/文档布局与代码主题 → 各参数例 `expect(applied).toEqual(saved)`，刷新仍一致。
-- [ ] T24.04 V 选择 Enter 或 Ctrl+Enter 发送 → `expect(submissions).toBe(1)`，不匹配组合只换行。
-- [ ] T24.05 V 中文输入法正在选词时按 Enter → `expect(submissions).toBe(0)`。
-- [ ] T24.06 V 手动上滚后继续接收消息 → `expect(scrollTop).toBe(before)`，返回底部后按偏好跟随。
-- [ ] T24.07 V 已有会话指定模型与思考档位 → `expect(actual).toEqual(chatOverride)`，新会话继承全局默认。
-- [ ] T24.08 V 保存面板展开偏好后重开工作区 → `expect(traceOpen).toBe(savedPreference)`。
-- [ ] T24.09 L 阶段演示：在 1024×768、1440×900 两种 PC 窗口检查长代码、双栏回答和侧栏 → 输入框可用，整页不横向溢出；另一个浏览器登录后恢复设置。
+- [x] T24.01 P 同账号另一台电脑恢复设置 → `assert other_pc==saved and other_user!=saved`。
+- [x] T24.02 V 浅色、深色、跟随系统分别触发系统变化 → `expect(actualTheme).toBe(expectedTheme)`，只在跟随时改变。
+- [x] T24.03 V 逐项修改主题色、字号、内容宽度、气泡/文档布局与代码主题 → 各参数例 `expect(applied).toEqual(saved)`，刷新仍一致。
+- [x] T24.04 V 选择 Enter 或 Ctrl+Enter 发送 → `expect(submissions).toBe(1)`，不匹配组合只换行。
+- [x] T24.05 V 中文输入法正在选词时按 Enter → `expect(submissions).toBe(0)`。
+- [x] T24.06 V 手动上滚后继续接收消息 → `expect(scrollTop).toBe(before)`，返回底部后按偏好跟随。
+- [x] T24.07 V 已有会话指定模型与思考档位 → `expect(actual).toEqual(chatOverride)`，新会话继承全局默认。
+- [x] T24.08 V 保存面板展开偏好后重开工作区 → `expect(traceOpen).toBe(savedPreference)`。
+- [x] T24.09 L 阶段演示：在 1024×768、1440×900 两种 PC 窗口检查长代码、双栏回答和侧栏 → 输入框可用，整页不横向溢出；另一个浏览器登录后恢复设置。
+
+**2026-12-21 阶段 08 本机验收：34/34。** 后端 253/253、前端 88/88，类型检查、生产构建、`0011_preferences` 隔离库重复升级和差异检查通过。Chrome 在 1440×900、1024×768 验证富文本、代码、两栏采用、刷新与追问；本机中文语音启动和停止事件通过，另一独立浏览器上下文恢复同账号偏好。双模型为离线替身，未实测付费模型。详见[第八课](../../learning/08.md)。
 
 ## 09 · 主管和六个专项智能体
 

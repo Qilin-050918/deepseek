@@ -333,10 +333,10 @@
 
 **接口：** T07 可见正文 → `render.ts:renderMessage(text: string, complete: boolean): Promise<string>`，返回净化后的 HTML。
 
-- [ ] 写 `render_incomplete_and_untrusted`：`expect(partial.textContent).toContain('const')`、`expect(root.querySelector('script,iframe,[onload],[onclick]')).toBeNull()`、`expect(externalRequests).toBe(0)`；验证表格、公式、代码与流程图。
-- [ ] 运行 `V(render)`，预期缺组件。
-- [ ] 接入 markdown-it、KaTeX、Mermaid 严格模式、highlight.js、DOMPurify，禁原始 HTML 和主动外部资源；中间帧不执行未闭合块，图形生成后再次净化。提供代码复制、折叠、语言白名单扩展名下载，图片走授权预览；宽表格、代码独立横向滚动。
-- [ ] 绿灯 `V(render)`，完成前后切换不重复挂载图形。
+- [x] 写 `render_incomplete_and_untrusted`：`expect(partial.textContent).toContain('const')`、`expect(root.querySelector('script,iframe,[onload],[onclick]')).toBeNull()`、`expect(externalRequests).toBe(0)`；验证表格、公式、代码与流程图。
+- [x] 运行 `V(render)`，预期缺组件。
+- [x] 接入 markdown-it、KaTeX、Mermaid 严格模式、highlight.js、DOMPurify，禁原始 HTML 和主动外部资源；中间帧不执行未闭合块，图形生成后再次净化。提供代码复制、折叠、语言白名单扩展名下载，图片走授权预览；宽表格、代码独立横向滚动。
+- [x] 绿灯 `V(render)`，完成前后切换不重复挂载图形。
 
 ### T22 · 消息指令、反馈与本地朗读
 
@@ -344,10 +344,10 @@
 
 **接口：** T06、T10 → `actions.py:apply(scope: Scope, message_id: str, action: str, value: str | None) -> dict`；`speech.ts:speakLocal(text: string): boolean`、`stopSpeech(): void`。
 
-- [ ] 写 `test_version_context`：`assert later_context==selected_path and original_unchanged`；`no_local_voice`：`expect(speakLocal('你好')).toBe(false)`、`expect(remoteCalls).toBe(0)`；测试切换会话停止播放。
-- [ ] 运行 `P(actions)`、`V(actions)`，预期无消息操作栏。
-- [ ] 组织复制、失败重发、续写、重试、重答、换模型、版本切换、编辑分支、删除预览确认、附件与执行详情；点赞/点踩互斥，单条收藏按用户持久化。朗读只选择 `localService` 中文语音，无可用语音则提示并可停止。
-- [ ] 绿灯 `P(actions)`、`V(actions)`，编辑不覆盖原分支。
+- [x] 写 `test_version_context`：`assert later_context==selected_path and original_unchanged`；`no_local_voice`：`expect(speakLocal('你好')).toBe(false)`、`expect(remoteCalls).toBe(0)`；测试切换会话停止播放。
+- [x] 运行 `P(actions)`、`V(actions)`，预期无消息操作栏。
+- [x] 组织复制、失败重发、续写、重试、重答、换模型、版本切换、编辑分支、删除预览确认、附件与执行详情；点赞/点踩互斥，单条收藏按用户持久化。朗读只选择 `localService` 中文语音，无可用语音则提示并可停止。
+- [x] 绿灯 `P(actions)`、`V(actions)`，编辑不覆盖原分支。
 
 ### T23 · 两个模型并排对比
 
@@ -355,10 +355,10 @@
 
 **接口：** T06 的运行组、T08 图、T10 版本 → `compare.py:compare(ctx: TaskContext, body: RunInput) -> AsyncIterator[Event]`、`adopt(scope: Scope, run_id: str, candidate_id: str) -> Message`。
 
-- [ ] 写 `test_partial_success`：`assert statuses==['failed','completed'] and group_status=='completed'`、`assert memory_writes==image_calls==0`、`assert next_context==adopted_path`；`late_second`：`expect(canContinueBeforeChoice).toBe(false)`、`expect(second.text()).toContain('完整答案')`。
-- [ ] 运行 `P(compare)`、`V(compare)`，预期单路错误影响另一侧或缺采用操作。
-- [ ] 选择两个不同模型并提示两路成本；只允许文本输出和只读工具，冻结同一上下文，两侧各有预算和检查点。合并事件统一编号，分别记录来源、用量和耗时；两侧结算后只发一个终态，全部失败不能采用，采用成功候选后方可续聊，取消传播至两侧。
-- [ ] 绿灯 `P(compare)`、`V(compare)`；验证单模型请求仍只有一次执行路径。
+- [x] 写 `test_partial_success`：`assert statuses==['failed','completed'] and group_status=='completed'`、`assert memory_writes==image_calls==0`、`assert next_context==adopted_path`；`late_second`：`expect(canContinueBeforeChoice).toBe(false)`、`expect(second.text()).toContain('完整答案')`。
+- [x] 运行 `P(compare)`、`V(compare)`，预期单路错误影响另一侧或缺采用操作。
+- [x] 选择两个不同模型并提示两路成本；只允许文本输出和只读工具，冻结同一上下文，两侧各有预算和检查点。合并事件统一编号，分别记录来源、用量和耗时；两侧结算后只发一个终态，全部失败不能采用，采用成功候选后方可续聊，取消传播至两侧。
+- [x] 绿灯 `P(compare)`、`V(compare)`；验证单模型请求仍只有一次执行路径。
 
 ### T24 · 个性化与跨电脑恢复
 
@@ -366,10 +366,12 @@
 
 **接口：** `GET/PATCH /api/preferences` → `preferences.py:save(scope: Scope, patch: PreferencePatch) -> Preferences`、`store.ts:hydrate(): Promise<void>`。
 
-- [ ] 写 `test_two_sessions`：`assert second_account_view!=saved and same_user_other_pc==saved`；`explicit_choice_wins`：`expect(activeModel).toBe(chat.model)`、`expect(submitsDuringComposition).toBe(0)`。
-- [ ] 运行 `P(preferences)`、`V(preferences)`，预期无法恢复个性化设置。
-- [ ] 账号级保存浅/深/系统、主题色、字号、宽度、气泡/文档、代码主题、Enter 或 Ctrl+Enter、自动滚动、面板、默认模型和强度；支持中文输入法，手动上滚不强制拉回。会话覆盖默认值；窄 PC 窗口先折叠辅助栏。
-- [ ] 绿灯 `P(preferences)`、`V(preferences)`。阶段门 08：在 1024×768 和 1440×900 电脑窗口演示三栏、长代码、对比、朗读和偏好重新登录，不做移动端验收。
+- [x] 写 `test_two_sessions`：`assert second_account_view!=saved and same_user_other_pc==saved`；`explicit_choice_wins`：`expect(activeModel).toBe(chat.model)`、`expect(submitsDuringComposition).toBe(0)`。
+- [x] 运行 `P(preferences)`、`V(preferences)`，预期无法恢复个性化设置。
+- [x] 账号级保存浅/深/系统、主题色、字号、宽度、气泡/文档、代码主题、Enter 或 Ctrl+Enter、自动滚动、面板、默认模型和强度；支持中文输入法，手动上滚不强制拉回。会话覆盖默认值；窄 PC 窗口先折叠辅助栏。
+- [x] 绿灯 `P(preferences)`、`V(preferences)`。阶段门 08：在 1024×768 和 1440×900 电脑窗口演示三栏、长代码、对比、朗读和偏好重新登录，不做移动端验收。
+
+**2026-12-21 阶段 08 本机验收：34/34。** 后端 253/253、前端 88/88，类型检查、生产构建、`0011_preferences` 隔离库重复升级和差异检查通过。Chrome 在 1440×900、1024×768 验证富文本、代码、两栏采用、刷新与追问；本机中文语音启动和停止事件通过，另一独立浏览器上下文恢复同账号偏好。双模型为离线替身，未实测付费模型。详见[第八课](../../learning/08.md)。
 
 ## 阶段 09 · 主管和六个专项子图
 

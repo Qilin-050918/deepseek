@@ -1,6 +1,6 @@
-$blue: #365fee;
-$muted: #69758b;
-$line: #e6eaf2;
+$blue: var(--accent,#365fee);
+$muted: var(--muted,#69758b);
+$line: var(--line,#e6eaf2);
 
 * { box-sizing: border-box; }
 body {
@@ -93,7 +93,8 @@ header { display: flex; align-items: center; gap: 12px; padding: 0 24px; }
 .welcome {
   margin: auto;
   padding-bottom: 12vh;
-  width: min(736px, 88%);
+  width: min(var(--width), 92%);
+  overflow-y:auto;
   text-align: center;
   .illustration { width: 184px; }
   h1 { margin: 8px 0 0; font-size: 32px; letter-spacing: 1px; line-height: 1.4; }
@@ -127,4 +128,45 @@ header { display: flex; align-items: center; gap: 12px; padding: 0 24px; }
   font-size: 13px;
   color: $muted;
   button:disabled { background: #dee5f3; color: #71809e; border-radius: 50%; cursor: not-allowed; }
+}
+
+.workspace {
+  --accent:#365fee; --muted:#596985; --line:#e0e6f0; --surface:white;
+  --ink:#1c2840; --panel:#f6f8fc; --tint:color-mix(in srgb,var(--accent) 9%,var(--surface));
+  background:var(--surface); color:var(--ink); accent-color:var(--accent);
+  &[data-accent=teal] { --accent:#087866 }
+  &[data-accent=purple] { --accent:#7344cc }
+  &[data-code=light] { --code-bg:#f2f5fa; --code-fg:#162842; --code-key:#693ba6; --code-text:#046654; --code-num:#914013 }
+  &[data-layout=document] .transcript .question { margin-left:0; padding:0 0 10px; background:none; width:100%; max-width:100%; border-bottom:1px solid var(--line); border-radius:0; font-weight:600 }
+  .composer textarea {font-size:var(--font-size);background:transparent}
+  .composer, .trace-toggle {border-color:var(--line)}
+  .composer .send:enabled, .new-chat, .comparison section>button, #model-notice button:last-child {background:var(--accent);color:white}
+  .transcript article>.question, #history .row.active, .trace-toggle[aria-expanded=true] {background:var(--tint)}
+  .transcript article>strong, .model-note button, #history .row.active {color:var(--accent)}
+  .tools>select {max-width:155px; padding:7px; border:1px solid var(--line);border-radius:10px;font:inherit}
+  .tools, .tools>* {min-width:0}
+  .model-note, .message-actions, .transcript .actions {color:var(--muted)}
+  .transcript .actions {min-width:0}
+  .message-actions button, .actions button {padding:4px 7px}
+  .transcript .comparison {line-height:1.65}
+  &[data-theme=dark] {
+    color-scheme:dark; --ink:#e3eafa; --muted:#b2bfd6; --panel:#161e30; --line:#39445d; --surface:#101726;
+    --tint:color-mix(in srgb,var(--accent) 23%,var(--panel));
+    aside, #trace li, #history details[open], .composer, #model-notice, .model-picker label,
+    select, input:not([type=checkbox]), .tools button:disabled {background:var(--panel); color:var(--ink); border-color:var(--line)}
+    #history .row.active, .transcript article>strong, a, .model-note button, .connection, .trace-toggle, #trace span,
+    header [aria-label='退出登录'], .welcome h1 span, .actions button, .message-actions button, .catalog h3,
+    #model-notice p, .transcript .status, .consent, #trace small, .model-note, .tools, .uploads {color:var(--muted)}
+    .message-actions [aria-pressed=true], .comparison .selected>b {color:#93dfcf}
+    .message-actions button:hover, button:hover:not(:disabled):not(.send):not(.new-chat) {background:var(--tint);color:var(--ink)}
+    #model-notice button:last-child {color:white}
+    .transcript .markup svg:not(.katex svg) { background:#f4f6fc; border-radius:10px }
+    [role=alert] { color:#ff9b9b }
+  }
+}
+@media(max-width:1180px) {
+  .workspace header {padding:8px 14px;gap:5px;min-height:52px}
+  .workspace .username {display:none}
+  .workspace .composer {padding:12px}
+  .workspace .welcome {padding-bottom:3vh}
 }

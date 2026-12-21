@@ -1,11 +1,17 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import type { Turn } from '../runs/types'
 import Citations from '../runs/Citations.vue'
+import MessageActions from './MessageActions.vue'
+import Compare from './Compare.vue'
+import RichMessage from './RichMessage.vue'
 
-const props = defineProps<{ turns: Turn[]; canRetry: boolean; temporary: boolean; busy: boolean }>()
+const props = withDefaults(defineProps<{ autoScroll?: boolean; userId?: string; chatId?: string; turns: Turn[]; canRetry: boolean; temporary: boolean; busy: boolean }>(), {autoScroll:true})
 const emit = defineEmits<{
   paint: [prompt: string]
+  details: [turn: Turn]
+  adopt: [id: string]
+  resume: []
   retry: []
   regenerate: []
   fork: [turn: Turn, edit: boolean]
@@ -14,13 +20,32 @@ const emit = defineEmits<{
 }>()
 const log = ref<HTMLElement>()
 const labels = { running: '正在生成…', completed: '', failed: '生成失败', cancelled: '已停止', interrupted: '生成中断' }
-watch(() => props.turns.at(-1), () => {
-  if (log.value) log.value.scrollTop = log.value.scrollHeight
-}, { deep: true, flush: 'post', immediate: true })
+let following = true
+let observer: ResizeObserver | undefined
+const content = ref<HTMLElement>()
+function track() {
+  const el = log.value
+  if (el) following = el.scrollHeight - el.scrollTop - el.clientHeight <= 16
+}
+function follow() {
+  if (log.value && following && props.autoScroll !== false) log.value.scrollTop = log.value.scrollHeight
+}
+watch(() => props.turns.at(-1), follow, { deep:true, flush:'post' })
+onMounted(() => {
+  // Chrome 首次查询可能只触发异步加载。这里只取语音列表，不传正文。
+  window.speechSynthesis?.getVoices()
+  follow()
+  if (window.ResizeObserver && content.value) {
+    observer = new ResizeObserver(follow)
+    observer.observe(content.value)
+  }
+})
+onUnmounted(() => observer?.disconnect())
 </script>
 
 <template>
-  <section ref="log" aria-label="消息记录" role="log" class="transcript">
+  <section ref="log" aria-label="消息记录" role="log" class="transcript" @scroll="track">
+    <div ref="content">
     <article v-for="(turn, i) in turns" :key="turn.input.request_id">
       <div class="question">{{ turn.input.text }}
         <div v-for="(file, n) in turn.input.attachment_ids" :key="file">
@@ -29,7 +54,10 @@ watch(() => props.turns.at(-1), () => {
         </div>
       </div>
       <strong>知舟</strong>
-      <div v-for="(text, id) in turn.answers" :key="id" class="answer">{{ text }}</div>
+      <Compare v-if="turn.candidates" :turn="turn" :busy="busy" :chat-id="chatId" :user-id="userId" :temporary="temporary"
+               @adopt="emit('adopt',$event)" @details="emit('details',$event)" />
+      <template v-else>
+      <RichMessage v-for="(text, id) in turn.answers" :key="id" class="answer" :text="text" :complete="turn.status === 'completed'" />
       <p v-for="event in turn.trace?.filter(e => e.type === 'context.warning')" :key="event.seq" class="status">{{ event.data.message }}</p>
       <template v-for="event in turn.trace" :key="event.seq">
         <button v-if="event.type === 'image.confirmation_needed'" :disabled="busy" @click="emit('paint', turn.input.text)">检查提示词并绘图</button>
@@ -41,7 +69,10 @@ watch(() => props.turns.at(-1), () => {
         </figure>
       </template>
       <Citations :events="turn.trace" />
-      <fieldset v-if="!temporary && turn.status === 'completed' && turn.head_id" :disabled="busy" class="actions">
+      <MessageActions :turn="turn" :text="Object.values(turn.answers).join('')" :chat-id="chatId" :user-id="userId"
+                      :temporary="temporary" :busy="busy" @details="emit('details', $event)" />
+      </template>
+      <fieldset v-if="(!turn.candidates || turn.adopted_id) && !temporary && turn.status === 'completed' && turn.head_id" :disabled="busy" class="actions">
         <button v-if="turn.question_id" aria-label="编辑问题" @click="emit('fork', turn, true)">编辑并分支</button>
         <button aria-label="从此处分支" @click="emit('fork', turn, false)">从此处分支</button>
         <button v-if="i === turns.length - 1 && turn.input.output !== 'image'" :disabled="!canRetry" @click="emit('regenerate')">重新回答</button>
@@ -52,11 +83,14 @@ watch(() => props.turns.at(-1), () => {
         <button aria-label="删除路径" @click="emit('remove', turn.head_id)">删除</button>
       </fieldset>
       <div class="status" v-if="turn.status !== 'completed'">
+        <button v-if="!turn.candidates && turn.input.output !== 'image' && turn.id && i === turns.length - 1 && turn.status !== 'running' && Object.values(turn.answers).join('').trim()"
+                :disabled="!canRetry" @click="emit('resume')">从中断处续写</button>
         <span>{{ turn.error || labels[turn.status] }}</span>
-        <button v-if="turn.input.output !== 'image' && i === turns.length - 1 && turn.status !== 'running'" :disabled="!canRetry"
+        <button v-if="!turn.candidates && turn.input.output !== 'image' && i === turns.length - 1 && turn.status !== 'running'" :disabled="!canRetry"
                 aria-label="重试生成" @click="emit('retry')">重新生成</button>
       </div>
     </article>
+    </div>
   </section>
 </template>
 
@@ -64,8 +98,8 @@ watch(() => props.turns.at(-1), () => {
 figure { margin: 12px 0; font-size: 14px; color: #536584; }
 figure img { max-width: min(100%, 420px); max-height: 45vh; border-radius: 12px; }
 .transcript { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 0; }
-article { margin: 0 auto 28px; width: min(736px, 88%); font-size: 16px; }
-.question, .answer { white-space: pre-wrap; overflow-wrap: anywhere; }
+article { margin: 0 auto 28px; width: min(var(--width,736px), 92%); font-size: var(--font-size,16px); }
+.question { white-space: pre-wrap; overflow-wrap: anywhere; }
 .question { margin: 0 0 18px auto; width: fit-content; max-width: 85%; padding: 10px 16px; border-radius: 16px; background: #edf2ff; }
 strong { color: #3154d2; font-size: 14px; }
 .answer { margin-top: 6px; line-height: 1.8; }

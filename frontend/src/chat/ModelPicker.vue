@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { getModels, type Effort, type ModelInfo, type ModelSelection } from '../api'
 
-const props = defineProps<{ bound?: string }>()
+const props = defineProps<{ bound?: string; boundEffort?: Effort; defaultModel?: string; defaultEffort?: Effort; resetKey?: number }>()
 const emit = defineEmits<{ change: [value: ModelSelection | null]; loaded: [models: ModelInfo[]] }>()
 const labels: Record<Effort, string> = {
   auto: '自动', off: '关闭', on: '开启', low: '低', medium: '中', high: '高',
@@ -25,11 +25,16 @@ function switchModel() {
   publish()
 }
 
-watch(() => props.bound, value => {
-  if (!value || !models.value.length) return
-  alias.value = models.value.some(m => m.enabled && m.alias === value) ? value : ''
-  switchModel()
-})
+function restore() {
+  const preferred = props.bound || props.defaultModel
+  const model = models.value.find(m => m.enabled && m.alias === preferred) ??
+    (props.bound ? undefined : models.value.find(m => m.enabled))
+  alias.value = model?.alias ?? ''
+  const level = props.bound ? props.boundEffort : props.defaultEffort
+  effort.value = level && preferred === alias.value && model?.efforts.includes(level) ? level : 'auto'
+  publish()
+}
+watch(() => [props.bound, props.boundEffort, props.defaultModel, props.defaultEffort, props.resetKey], restore)
 
 async function load() {
   loading.value = true
@@ -37,15 +42,13 @@ async function load() {
   try {
     models.value = await getModels()
     emit('loaded', models.value)
-    alias.value = props.bound ? (models.value.some(m => m.alias === props.bound && m.enabled) ? props.bound : '')
-      : models.value.find(model => model.enabled)?.alias ?? ''
   } catch {
     failed.value = true
     models.value = []
     alias.value = ''
   } finally {
     loading.value = false
-    switchModel()
+    restore()
   }
 }
 onMounted(load)

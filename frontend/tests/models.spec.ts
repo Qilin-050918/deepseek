@@ -66,7 +66,7 @@ test('t05_08 查看说明或取消不会发送草稿，也不会触发预检或�
   await notice.get('[aria-label="暂不使用"]').trigger('click')
   await flushPromises()
   expect(wrapper.find('#model-notice').exists()).toBe(false)
-  expect(calls.sort()).toEqual(['/api/conversations?view=normal&q=&folder=&cursor=', '/api/health', '/api/models'])
+  expect(calls.sort()).toEqual(['/api/conversations?view=normal&q=&folder=&cursor=', '/api/health', '/api/models', '/api/preferences'])
   expect(wrapper.get('textarea').element.value).toBe('仅保留在本地的草稿')
 })
 
