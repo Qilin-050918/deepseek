@@ -11,7 +11,7 @@ export interface ChatItem {
   model_alias?: string | null
 }
 
-export interface History { id: string; head_id: string | null; turns: Snapshot[]; model_alias?: string | null }
+export interface History { id: string; kb_id?: string | null; head_id: string | null; turns: Snapshot[]; model_alias?: string | null }
 
 function localDay(d: Date) {
   return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000

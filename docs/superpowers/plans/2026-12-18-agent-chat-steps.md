@@ -256,61 +256,63 @@
 
 前置：T04、T11；临时目录与可阻塞的测试处理器。P:uploads，V:uploads。
 
-- [ ] T14.01 P 本地存储写入、读取同名不同内容的两个文件 → `assert key_a!=key_b and read_a==data_a`。
-- [ ] T14.02 P 扩展名与实际内容冲突 → `assert status==422 and persisted_files==0`。
-- [ ] T14.03 P 图片、文档、代码、ZIP、音频、视频分别按 10/50/5/50/50/100 MB 参数化 → `assert at_limit_ok and over_by_one==413`。
-- [ ] T14.04 P 每批恰好 10 项和 11 项 → `assert accepted==[True,False]`。
-- [ ] T14.05 P 分块发送实际总量 100 MB 再多一字节 → `assert status==413 and remaining_parts==0`，不信任声明长度。
-- [ ] T14.06 P 乙下载、预览或取消甲的文件 → `assert statuses==[404,404,404]`。
-- [ ] T14.07 P 人为阻塞解析器后放行 → `assert states==['queued','running','ready']`，期间健康接口可响应。
-- [ ] T14.08 P 运行中取消 → `assert final=='cancelled' and no_readable_partial`。
-- [ ] T14.09 P 处理失败或进程重启 → `assert interrupted_or_failed and retryable`，重试只创建一份有效结果。
-- [ ] T14.10 P 加速至 24 小时 → `assert removed==[unbound_id]`，已绑定附件保留。
-- [ ] T14.11 P 临时会话关闭 → `assert temporary_files==[]`，不等待普通附件清理周期。
-- [ ] T14.12 V 多选、粘贴并移除一个待发附件 → `expect(submittedIds).toEqual(retainedIds)`。
-- [ ] T14.13 V 两份文件仅一份失败 → `expect(retriedIds).toEqual([failedId])`，失败原因与文件名对应。
+- [x] T14.01 P 本地存储写入、读取同名不同内容的两个文件 → `assert key_a!=key_b and read_a==data_a`。
+- [x] T14.02 P 扩展名与实际内容冲突 → `assert status==422 and persisted_files==0`。
+- [x] T14.03 P 图片、文档、代码、ZIP、音频、视频分别按 10/50/5/50/50/100 MB 参数化 → `assert at_limit_ok and over_by_one==413`。
+- [x] T14.04 P 每批恰好 10 项和 11 项 → `assert accepted==[True,False]`。
+- [x] T14.05 P 分块发送实际总量 100 MB 再多一字节 → `assert status==413 and remaining_parts==0`，不信任声明长度。
+- [x] T14.06 P 乙下载、预览或取消甲的文件 → `assert statuses==[404,404,404]`。
+- [x] T14.07 P 人为阻塞解析器后放行 → `assert states==['queued','running','ready']`，期间健康接口可响应。
+- [x] T14.08 P 运行中取消 → `assert final=='cancelled' and no_readable_partial`。
+- [x] T14.09 P 处理失败或进程重启 → `assert interrupted_or_failed and retryable`，重试只创建一份有效结果。
+- [x] T14.10 P 加速至 24 小时 → `assert removed==[unbound_id]`，已绑定附件保留。
+- [x] T14.11 P 临时会话关闭 → `assert temporary_files==[]`，不等待普通附件清理周期。
+- [x] T14.12 V 多选、粘贴并移除一个待发附件 → `expect(submittedIds).toEqual(retainedIds)`。
+- [x] T14.13 V 两份文件仅一份失败 → `expect(retriedIds).toEqual([failedId])`，失败原因与文件名对应。
 
 ### T15 · 解析器与会话附件
 
 前置：T14、T10。P:extract。每种格式用独立的合成小文件，验证结果必须含文本和来源定位。
 
-- [ ] T15.01 P PDF 第二页有唯一标记 → `assert hit.locator=='第 2 页'`。
-- [ ] T15.02 P DOCX、PPTX 参数化 → `assert locator==expected_paragraph_or_slide`。
-- [ ] T15.03 P CSV、XLSX 读取中文单元格 → `assert hit.text==expected_value and formula_calls==0`，定位行列和工作表。
-- [ ] T15.04 P TXT、Markdown、常见源码、日志 → `assert line_number==3 and executed==False`，保存原始行号。
-- [ ] T15.05 P JSON、XML、YAML、TOML → `assert extracted_value=='样例' and external_reads==0`，拒绝外部实体和可执行标签。
-- [ ] T15.06 P 正常 ZIP 内两个相同文件名 → `assert locators==['甲/a.txt','乙/a.txt']`，保留相对位置。
-- [ ] T15.07 P 分别给出目录越界、绝对路径、链接、加密、嵌套 ZIP 元数据 → 均 `pytest.raises(ValueError)`，输出区外无写入。
-- [ ] T15.08 P 模拟 ZIP 展开计数器 → `assert accepted(100,200_000_000) and not accepted(101,1) and not accepted(1,200_000_001)`，不实际创建巨量文件。
-- [ ] T15.09 P 短附件在预算内，长附件超预算 → `assert short_full and long_excerpt_labeled`，节选不得宣称全文。
-- [ ] T15.10 P 新建未授权会话 → `assert attachment_hits==[] and new_kb_docs==0`。
-- [ ] T15.11 P 先创建授权分支，再永久清理原会话 → `assert branch_bytes==original_bytes`；最后引用删除后原件与临时索引才回收。
+- [x] T15.01 P PDF 第二页有唯一标记 → `assert hit.locator=='第 2 页'`。
+- [x] T15.02 P DOCX、PPTX 参数化 → `assert locator==expected_paragraph_or_slide`。
+- [x] T15.03 P CSV、XLSX 读取中文单元格 → `assert hit.text==expected_value and formula_calls==0`，定位行列和工作表。
+- [x] T15.04 P TXT、Markdown、常见源码、日志 → `assert line_number==3 and executed==False`，保存原始行号。
+- [x] T15.05 P JSON、XML、YAML、TOML → `assert extracted_value=='样例' and external_reads==0`，拒绝外部实体和可执行标签。
+- [x] T15.06 P 正常 ZIP 内两个相同文件名 → `assert locators==['甲/a.txt','乙/a.txt']`，保留相对位置。
+- [x] T15.07 P 分别给出目录越界、绝对路径、链接、加密、嵌套 ZIP 元数据 → 均 `pytest.raises(ValueError)`，输出区外无写入。
+- [x] T15.08 P 模拟 ZIP 展开计数器 → `assert accepted(100,200_000_000) and not accepted(101,1) and not accepted(1,200_000_001)`，不实际创建巨量文件。
+- [x] T15.09 P 短附件在预算内，长附件超预算 → `assert short_full and long_excerpt_labeled`，节选不得宣称全文。
+- [x] T15.10 P 新建未授权会话 → `assert attachment_hits==[] and new_kb_docs==0`。
+- [x] T15.11 P 先创建授权分支，再永久清理原会话 → `assert branch_bytes==original_bytes`；最后引用删除后原件与临时索引才回收。
 
 ### T16 · 知识库管理和索引构建
 
 前置：T12、T15。P:index，V:knowledge。
 
-- [ ] T16.01 P 甲新建、改名知识库 → `assert new_id==old_id and name==new_name`，乙不可操作。
-- [ ] T16.02 P 个人库原件总量在 1 GB 边界并发上传 → `assert committed_bytes<=1_000_000_000 and excess_status==413`。
-- [ ] T16.03 P 1501 字符文本 → `assert list(map(len,chunks))==[800,800,101] and chunks[0][-100:]==chunks[1][:100]`。
-- [ ] T16.04 P 恰好 800 字符 → `assert len(chunks)==1`，不产生重复尾块。
-- [ ] T16.05 P 嵌入到一半失败 → `assert active_version==previous_version and not partial_visible`。
-- [ ] T16.06 P 用相同版本重试 → `assert indexed_ids==expected_unique_ids`，向量没有重复。
-- [ ] T16.07 P 换不同维度的嵌入模型 → `assert rebuilt and not mixed_dimensions`，新版本完成才切换。
-- [ ] T16.08 V 绑定本人已就绪库后刷新 → `expect(selectedId).toBe(readyId)`，失败文档可重试但不能被查询。
+- [x] T16.01 P 甲新建、改名知识库 → `assert new_id==old_id and name==new_name`，乙不可操作。
+- [x] T16.02 P 个人库原件总量在 1 GB 边界并发上传 → `assert committed_bytes<=1_000_000_000 and excess_status==413`。
+- [x] T16.03 P 1501 字符文本 → `assert list(map(len,chunks))==[800,800,101] and chunks[0][-100:]==chunks[1][:100]`。
+- [x] T16.04 P 恰好 800 字符 → `assert len(chunks)==1`，不产生重复尾块。
+- [x] T16.05 P 嵌入到一半失败 → `assert active_version==previous_version and not partial_visible`。
+- [x] T16.06 P 用相同版本重试 → `assert indexed_ids==expected_unique_ids`，向量没有重复。
+- [x] T16.07 P 换不同维度的嵌入模型 → `assert rebuilt and not mixed_dimensions`，新版本完成才切换。
+- [x] T16.08 V 绑定本人已就绪库后刷新 → `expect(selectedId).toBe(readyId)`，失败文档可重试但不能被查询。
 
 ### T17 · 根据提问自主检索
 
 前置：T08、T16。P:retrieve。
 
-- [ ] T17.01 P 未绑定知识库 → `assert retrieval_tool_absent and retrieval_calls==0`。
-- [ ] T17.02 P 10 个有效命中并启用重排 → `assert hit_ids==expected_top_five`，只返回最相关的 5 段。
-- [ ] T17.03 P 两账号、两库存在同名文档 → `assert hits==expected_owner_and_kb_hits`。
-- [ ] T17.04 P 无匹配结果 → `assert sources==[] and no_match_reported`。
-- [ ] T17.05 P 删除文档时索引不可用，恢复后返回旧向量 → `assert revoked_text not in model_inputs`。
-- [ ] T17.06 P 临时会话主动选库 → `assert can_read and kb_writes==0`。
-- [ ] T17.07 L 阶段演示：同一份讲义先做临时问答，再主动入库，另一会话引用第二页；删掉资料后再问，引用消失。
+- [x] T17.01 P 未绑定知识库 → `assert retrieval_tool_absent and retrieval_calls==0`。
+- [x] T17.02 P 10 个有效命中并启用重排 → `assert hit_ids==expected_top_five`，只返回最相关的 5 段。
+- [x] T17.03 P 两账号、两库存在同名文档 → `assert hits==expected_owner_and_kb_hits`。
+- [x] T17.04 P 无匹配结果 → `assert sources==[] and no_match_reported`。
+- [x] T17.05 P 删除文档时索引不可用，恢复后返回旧向量 → `assert revoked_text not in model_inputs`。
+- [x] T17.06 P 临时会话主动选库 → `assert can_read and kb_writes==0`。
+- [x] T17.07 L 阶段演示：同一份讲义先做临时问答，再主动入库，另一会话引用第二页；删掉资料后再问，引用消失。
 - [ ] T17.08 R 经许可对两段合成文本实测嵌入及可选重排 → 维度与配置吻合，记录实际排序，不把模拟排名作为真实结果。
+
+**2026-12-21 阶段 06 本机验收：39/40。** 后端 200/200、前端 52/52，类型检查、构建和离线锁检查通过。测试库 `0006_memories` → `0007_files` → `0008_kb`，结构检查无差异。Chrome 实测临时附件、主动入库、另一会话定位讲义第二页、刷新恢复绑定、删除后无新增引用。T17.08 未获单独授权，真实嵌入及重排未验证。见[第六课](../../learning/06.md)。
 
 ## 07 · 视觉、音频、视频和绘画
 

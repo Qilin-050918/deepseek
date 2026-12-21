@@ -4,6 +4,8 @@ export interface RunInput {
   request_id: string
   parent_id: string | null
   regenerate_id?: string
+  attachment_ids?: string[]
+  kb_id?: string | null
   text: string
   models: string[]
   effort: Effort
@@ -18,7 +20,7 @@ export interface RunEvent {
   data: {
     text?: string; head_id?: string; question_id?: string; message?: string; status?: string; effort?: Effort; total_tokens?: number
     node?: string; model?: string; tool?: string; summary?: string; count?: number; elapsed_ms?: number
-    id?: number; title?: string; url?: string
+    id?: number; title?: string; url?: string; file_id?: string; locator?: string
   }
 }
 
