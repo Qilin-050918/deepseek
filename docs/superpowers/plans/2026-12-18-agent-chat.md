@@ -296,10 +296,10 @@
 
 **接口：** T05、T15 → `ocr.py:ocr_pages(data: bytes) -> list[Segment]`、`vision.py:describe(ctx: TaskContext, file_id: str, question: str) -> list[Segment]`。
 
-- [ ] 写 `test_scan`：`assert pages[0].locator=='第 1 页' and '讲义' in pages[0].text`；`assert oversized_status==413 and unauthorized_vision_calls==0`；覆盖 PNG、JPEG、WebP、混合文本扫描 PDF 和空白页。
-- [ ] 运行 `P(vision)`，预期扫描页无文本。
-- [ ] 经许可安装 Pillow、PDF 渲染器和本地 OCR 适配器，先验证 Windows 模型资源；限制单图解码 2500 万像素和页处理时间，仅缺有效文字的页 OCR。视觉模型仅处理授权图片，支持对照多图和文字提问。把 OCR 或图像描述作为带定位的 T15 片段；失败不标成就绪。
-- [ ] 绿灯 `P(vision)`；分别报告本地 OCR、模拟视觉与真实视觉是否验证。
+- [x] 写 `test_scan`：`assert pages[0].locator=='第 1 页' and '讲义' in pages[0].text`；`assert oversized_status==413 and unauthorized_vision_calls==0`；覆盖 PNG、JPEG、WebP、混合文本扫描 PDF 和空白页。
+- [x] 运行 `P(vision)`，预期扫描页无文本。
+- [x] 经许可安装 Pillow、PDF 渲染器和本地 OCR 适配器，先验证 Windows 模型资源；限制单图解码 2500 万像素和页处理时间，仅缺有效文字的页 OCR。视觉模型仅处理授权图片，支持对照多图和文字提问。把 OCR 或图像描述作为带定位的 T15 片段；失败不标成就绪。
+- [x] 绿灯 `P(vision)`；分别报告本地 OCR、模拟视觉与真实视觉是否验证。
 
 ### T19 · 本地转写与关键帧
 
@@ -307,10 +307,10 @@
 
 **接口：** T15、T18 → `probe.py:probe(path: Path) -> MediaInfo`（时长及音视频轨）、`transcribe.py:transcribe(path: Path) -> list[Segment]`、`video.py:analyse_video(ctx: TaskContext, file_id: str) -> list[Segment]`。
 
-- [ ] 写 `test_duration_and_silent_video`：`assert valid(900) and not valid(901)`、`assert silent.asr_calls==0 and silent.frames>0`、`assert all(s.locator for s in timeline)`，覆盖 MP3/WAV/M4A/MP4/MOV 及取消。
-- [ ] 运行 `P(media)`，预期无音轨处理失败或缺服务。
-- [ ] 单独确认 FFmpeg/ffprobe 与本地转写模型下载。只解码私有路径，本地参数数组调用，禁止网络输入。按时长均匀抽取至多 12 帧，与时间戳转写合并；无音轨只处理画面。取消或超时终止对应子任务并清理中间文件。使用 T16 为转写和画面描述建索引。
-- [ ] 绿灯 `P(media)`；用短合成媒体实测时间定位，缺解码器时返回可操作的中文提示。
+- [x] 写 `test_duration_and_silent_video`：`assert valid(900) and not valid(901)`、`assert silent.asr_calls==0 and silent.frames>0`、`assert all(s.locator for s in timeline)`，覆盖 MP3/WAV/M4A/MP4/MOV 及取消。
+- [x] 运行 `P(media)`，预期无音轨处理失败或缺服务。
+- [x] 单独确认 FFmpeg/ffprobe 与本地转写模型下载。只解码私有路径，本地参数数组调用，禁止网络输入。按时长均匀抽取至多 12 帧，与时间戳转写合并；无音轨只处理画面。取消或超时终止对应子任务并清理中间文件。使用 T16 为转写和画面描述建索引。
+- [x] 绿灯 `P(media)`；用短合成媒体实测时间定位，缺解码器时返回可操作的中文提示。
 
 ### T20 · 共用的生图授权与作品库
 
@@ -318,10 +318,12 @@
 
 **接口：** T14 存储 + T06 事件 → `images.py:generate_image(ctx: TaskContext, prompt: str, confirmed: bool) -> str` 返回图片 ID；`GET /api/images` 和本人下载入口。
 
-- [ ] 写 `test_image_consent_and_timeout`：`assert plain.calls==0 and confirmed.calls==1 and timeout.calls==1`、`assert temporary.gallery_count==0 and other_status==404`；`paint_defaults`：`expect(outputCount).toBe(1)`。
-- [ ] 运行 `P(images)`、`V(paint)`，预期无授权控制。
-- [ ] 聊天与绘画页复用确认入口；用户显式选生图或点击确认生成一次性授权，不能由模型授予。提示词可优化，仅展示已核验尺寸等能力；用请求 ID 去重，超时不自动重试。保存经校验的图片到私有存储，发 `image` 事件，支持预览、下载及普通作品列表。
-- [ ] 绿灯 `P(images)`、`V(paint)`。阶段门 07：展示一次图片提问、扫描件和视频引用及生图确认；未授权真实绘图时仅演示测试结果并说明。
+- [x] 写 `test_image_consent_and_timeout`：`assert plain.calls==0 and confirmed.calls==1 and timeout.calls==1`、`assert temporary.gallery_count==0 and other_status==404`；`paint_defaults`：`expect(outputCount).toBe(1)`。
+- [x] 运行 `P(images)`、`V(paint)`，预期无授权控制。
+- [x] 聊天与绘画页复用确认入口；用户显式选生图或点击确认生成一次性授权，不能由模型授予。提示词可优化，仅展示已核验尺寸等能力；用请求 ID 去重，超时不自动重试。保存经校验的图片到私有存储，发 `image` 事件，支持预览、下载及普通作品列表。
+- [x] 绿灯 `P(images)`、`V(paint)`。阶段门 07：展示一次图片提问、扫描件和视频引用及生图确认；未授权真实绘图时仅演示测试结果并说明。
+
+**第七阶段：** 本地 OCR 和语音识别已验证。视觉与绘图没有外部测试授权。第七课使用离线适配器复现完整浏览器流程，详见[第七课](../../learning/07.md)。
 
 ## 阶段 08 · PC 交互完善
 

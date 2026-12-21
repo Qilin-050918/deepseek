@@ -320,40 +320,42 @@
 
 前置：T15–T17。P:vision。
 
-- [ ] T18.01 P 参数化 PNG、JPEG、WebP → `assert decoded_size==expected_size`；超过 2500 万像素拒绝，不调用模型。
-- [ ] T18.02 P 乙引用甲的图片 → `assert status==404 and vision_calls==0`。
-- [ ] T18.03 P 同一问题选择两张图片区分顺序 → `assert sent_ids==[first_id,second_id]`，不附加其他历史图片。
-- [ ] T18.04 P 混合 PDF 只有第 2 页需识别 → `assert ocr_pages_called==[2]`，可定位到原页。
-- [ ] T18.05 P OCR 空白页或超时 → `assert failed_reason and not falsely_ready`。
-- [ ] T18.06 L 本地 OCR 读取印有“学习讲义”的合成扫描页 → 可检索到该短语并定位页码。
+- [x] T18.01 P 参数化 PNG、JPEG、WebP → `assert decoded_size==expected_size`；超过 2500 万像素拒绝，不调用模型。
+- [x] T18.02 P 乙引用甲的图片 → `assert status==404 and vision_calls==0`。
+- [x] T18.03 P 同一问题选择两张图片区分顺序 → `assert sent_ids==[first_id,second_id]`，不附加其他历史图片。
+- [x] T18.04 P 混合 PDF 只有第 2 页需识别 → `assert ocr_pages_called==[2]`，可定位到原页。
+- [x] T18.05 P OCR 空白页或超时 → `assert failed_reason and not falsely_ready`。
+- [x] T18.06 L 本地 OCR 读取印有“学习讲义”的合成扫描页 → 可检索到该短语并定位页码。
 - [ ] T18.07 R 发送无隐私的双色几何图 → 记录视觉模型识别结果、图片数量和实际调用数。
 
 ### T19 · 媒体解析
 
 前置：T18；真实解码与转写需另行确认系统依赖和本地模型。P:media。
 
-- [ ] T19.01 P 识别 MP3、WAV、M4A、MP4、MOV 的轨道和时长 → `assert tracks==expected_tracks`。
-- [ ] T19.02 P 时长限制 → `assert valid(900) and not valid(901)`，超时长不进入转写队列。
-- [ ] T19.03 P 音频转写片段 → `assert all(s.locator for s in segments)`，时间从早到晚且不超出音频时长。
-- [ ] T19.04 P 无声视频 → `assert asr_calls==0 and 0<frame_count<=12`。
-- [ ] T19.05 P 有声视频合并画面和转写 → `assert timestamps==sorted(timestamps)`，保留各自来源种类。
-- [ ] T19.06 P 取消任务 → `assert active_owned_workers==0 and temp_parts==[]`，不影响第二个任务。
-- [ ] T19.07 P 缺解码器或本地模型 → `assert actionable_error and external_calls==0`，不得静默转云端。
-- [ ] T19.08 L 用短合成音频和无声视频分别走上传、解析、索引 → 问答可定位实际时间戳，画面无伪造转写。
+- [x] T19.01 P 识别 MP3、WAV、M4A、MP4、MOV 的轨道和时长 → `assert tracks==expected_tracks`。
+- [x] T19.02 P 时长限制 → `assert valid(900) and not valid(901)`，超时长不进入转写队列。
+- [x] T19.03 P 音频转写片段 → `assert all(s.locator for s in segments)`，时间从早到晚且不超出音频时长。
+- [x] T19.04 P 无声视频 → `assert asr_calls==0 and 0<frame_count<=12`。
+- [x] T19.05 P 有声视频合并画面和转写 → `assert timestamps==sorted(timestamps)`，保留各自来源种类。
+- [x] T19.06 P 取消任务 → `assert active_owned_workers==0 and temp_parts==[]`，不影响第二个任务。
+- [x] T19.07 P 缺解码器或本地模型 → `assert actionable_error and external_calls==0`，不得静默转云端。
+- [x] T19.08 L 用短合成音频和无声视频分别走上传、解析、索引 → 问答可定位实际时间戳，画面无伪造转写。
 
 ### T20 · 生成、预览和下载图片
 
 前置：T06、T14、T18。P:images，V:paint。
 
-- [ ] T20.01 P 仅在文本中表达绘图意图 → `assert confirmation_needed and image_calls==0`。
-- [ ] T20.02 P 明确确认后重复提交同一请求 → `assert image_calls==1 and image_count==1`。
-- [ ] T20.03 P 绘图已接收后超时 → `assert attempts==1 and auto_retries==0`。
-- [ ] T20.04 P 普通作品本人可下载、乙不可下载 → `assert statuses==[200,404]`。
-- [ ] T20.05 P 临时对话生图后关闭 → `assert gallery_rows==0 and temporary_bytes==0`。
-- [ ] T20.06 V 绘画页与聊天入口 → `expect(defaultCount).toBe(1)`，只列出当前模型真实支持的参数。
-- [ ] T20.07 V 优化提示词后取消 → `expect(generationRequests).toBe(0)`，原文可恢复。
-- [ ] T20.08 L 阶段演示：用固定图片响应走确认、预览、下载与作品历史 → 下载内容与预览一致；明确标注模拟生成。
+- [x] T20.01 P 仅在文本中表达绘图意图 → `assert confirmation_needed and image_calls==0`。
+- [x] T20.02 P 明确确认后重复提交同一请求 → `assert image_calls==1 and image_count==1`。
+- [x] T20.03 P 绘图已接收后超时 → `assert attempts==1 and auto_retries==0`。
+- [x] T20.04 P 普通作品本人可下载、乙不可下载 → `assert statuses==[200,404]`。
+- [x] T20.05 P 临时对话生图后关闭 → `assert gallery_rows==0 and temporary_bytes==0`。
+- [x] T20.06 V 绘画页与聊天入口 → `expect(defaultCount).toBe(1)`，只列出当前模型真实支持的参数。
+- [x] T20.07 V 优化提示词后取消 → `expect(generationRequests).toBe(0)`，原文可恢复。
+- [x] T20.08 L 阶段演示：用固定图片响应走确认、预览、下载与作品历史 → 下载内容与预览一致；明确标注模拟生成。
 - [ ] T20.09 R 单独确认费用后生成一张测试图 → 记录一次请求、实际费用及可下载结果；超时不自动补发。
+
+**2026-12-21 阶段 07 本机验收：22/24。** 后端 234/234、前端 58/58，类型检查、构建和 `0009_images` 测试库迁移检查通过。已验证中文 OCR、实际本地语音识别、无声视频时间定位、Chrome 双图问答与绘画确认、预览、下载、历史恢复。双图问答与绘图使用离线替身。T18.07、T20.09 需另行授权。详见[第七课](../../learning/07.md)。
 
 ## 08 · 消息渲染与 PC 交互
 
