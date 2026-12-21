@@ -46,6 +46,7 @@ class TaskContext:
     report: Callable[[str, dict], None] | None = None
     usage: list[int | None] = field(default_factory=list)
     input_limit: int = 131072
+    memories: set[tuple[str, int]] = field(default_factory=set)
     check_stop: Callable[[], Awaitable[bool]] | None = None
 
     async def stopped(self) -> bool:

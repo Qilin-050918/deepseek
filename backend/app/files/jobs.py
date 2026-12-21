@@ -168,9 +168,9 @@ class Jobs:
             work.frame_model = frame_model
             store = None
             try:
-                store = self.storage(row)
                 if not await self.transition(row, 'queued', 'running'):
                     return
+                store = self.storage(row)
                 result = await on_disk(store, row.key, self.parse, row.name, work)
                 if not result or work.cancelled.is_set():
                     raise MediaError('处理已中断，请重试')

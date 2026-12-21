@@ -89,16 +89,30 @@ class Cache:
 
 
 @asynccontextmanager
-async def recovery_owner(sessions):
-    """独占一条连接；第二个在线进程不能把第一个进程的任务标为已中断。"""
+async def recovery_owner(sessions, initialize=None):
+    """每个进程占一个 MySQL 会话锁；只有没有其他在线进程时才执行冷启动恢复。"""
     async with sessions() as db:
-        owned = await db.scalar(text("SELECT GET_LOCK(CONCAT('zz:startup:', DATABASE()), 0)"))
-        if owned is None:
+        gate = 'zz:start:' + await db.scalar(text('SELECT DATABASE()'))
+        if await db.scalar(text('SELECT GET_LOCK(:key, 60)'), {'key':gate}) != 1:
             raise RuntimeError('无法确认启动恢复锁')
-        if not owned:
-            await db.close()
+        slot = None
         try:
-            yield bool(owned)
+            try:
+                # 串行登记与恢复，避免新进程在恢复完成前接收请求。
+                keys = [f'{gate}:{n}' for n in range(16)]
+                occupied = [await db.scalar(text('SELECT IS_USED_LOCK(:key)'), {'key':k}) for k in keys]
+                if None not in occupied:
+                    raise RuntimeError('超出本地运行进程上限')
+                key = keys[occupied.index(None)]
+                if await db.scalar(text('SELECT GET_LOCK(:key, 0)'), {'key':key}) != 1:
+                    raise RuntimeError('无法登记运行进程')
+                slot = key
+                first = not any(occupied)
+                if first and initialize:
+                    await initialize()
+            finally:
+                await db.execute(text('SELECT RELEASE_LOCK(:key)'), {'key':gate})
+            yield first
         finally:
-            if owned:
-                await db.execute(text("SELECT RELEASE_LOCK(CONCAT('zz:startup:', DATABASE()))"))
+            if slot:
+                await db.execute(text('SELECT RELEASE_LOCK(:key)'), {'key':slot})

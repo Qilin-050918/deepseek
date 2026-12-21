@@ -7,6 +7,7 @@ from typing import TypedDict
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.config import get_stream_writer
 from app.memory.context import thread_id
+from app.memory.service import still_current
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 
@@ -138,6 +139,9 @@ async def run_single(ctx: TaskContext, body: RunInput) -> AsyncIterator[Event]:
             if await ctx.stopped():
                 return {'target': END}
             # 工具结果可能在下一次决策或回答前被删除，不能再次发送已撤销原文。
+            if ctx.memories and (not ctx.sessions or not await still_current(ctx.sessions, ctx.scope, ctx.memories)):
+                emit('answer.delta', text='引用的记忆已失效，请重新提问。')
+                return {'target': END}
             if ctx.documents and (not ctx.valid_sources or not await ctx.valid_sources()):
                 emit('answer.delta', text='引用的资料已失效，请重新提问。')
                 return {'target': END}
