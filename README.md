@@ -4,6 +4,36 @@
 
 阶段 04 增加自主工具决策、Tavily 搜索、网页引用与执行详情，不设联网开关。搜索只发送本轮问题中经本地筛选的公开词。模型决策和搜索均可能产生费用；`TAVILY_API_KEY` 只在后端配置。**本机 Chrome 联调已通过，使用的是离线模型与搜索替身，未验证真实供应商服务。**
 
+## 知舟：当前版本与第十阶段启动入口
+
+第六至九阶段增加了[文件与知识库](docs/learning/06.md)、[本地多模态处理](docs/learning/07.md)、[双模型与偏好](docs/learning/08.md)和[多智能体](docs/learning/09.md)。第十阶段提供三种**互相独立**的运行方式。容器不会自动导入原有开发数据，三种方式下的账号不通用。仅供本机学习，未配置已核验模型时可以注册、登录、查看历史和管理文件，不能据此认为云端模型已接通。
+
+**推荐首次在空白隔离环境体验**：从仓库根目录启动 Docker Desktop（Linux 容器），仅第一次生成 `deploy/.env`。如果此文件已存在，跳过第一条命令，切勿重新生成或提交。Docker 不在 PATH 时，Windows PowerShell 可先执行 `$env:Path = "$env:ProgramFiles\Docker\Docker\resources\bin;$env:Path"`，仅当前终端生效。
+
+```bash
+python deploy/init_env.py
+docker compose -f deploy/compose.yaml config -q
+docker compose -f deploy/compose.yaml up -d --build --wait
+node deploy/smoke.mjs --normal
+```
+
+打开 <http://127.0.0.1:18080/>。停止但保留数据：`docker compose -f deploy/compose.yaml stop`。只有 Web 端口发布至回环地址。常规配置下测试流应返回 404。MinIO 为固定摘要的 Bitnami 归档版本，**不是公网生产配置**。语音模型不打进镜像，另见[第十课：三种模式、容器、恢复与回滚](docs/learning/10.md)。
+
+**只容器化基础服务**：先准备后端依赖及前端构建产物，保留同一份 `deploy/.env`。
+
+```bash
+uv sync --locked --directory backend
+pnpm --dir frontend install --frozen-lockfile
+pnpm --dir frontend run build
+docker compose -f deploy/compose.infra.yaml up -d --wait
+uv run --locked --directory backend python ../deploy/local.py --migrate
+uv run --locked --directory backend python ../deploy/local.py
+```
+
+打开 <http://127.0.0.1:18173/>。本机 FastAPI 同源提供构建好的前端与 API。退出时按 Ctrl+C，再执行 `docker compose -f deploy/compose.infra.yaml stop`。`--migrate` 只用于此独立容器库。
+
+**纯本机开发**：继续使用以下 Windows 工作流。当前完整功能需要 `0011_preferences`；旧库先备份并按[第六课](docs/learning/06.md)、[第七课](docs/learning/07.md)、[第八课](docs/learning/08.md)分别审阅增量迁移。不可将下方早期初始化 SQL 当成最新完整表结构，也不可对已有库重新初始化。
+
 ## 首次使用：初始化开发库
 
 1. 启动本机 MySQL 8。配置 `backend/.env`（字段参考 `.env.example`）。使用 `agent_dev` 连接 `agent_chat`，使用 `agent_test` 连接 `agent_chat_test`；不要分享密码、JWT 密钥或配置文件。

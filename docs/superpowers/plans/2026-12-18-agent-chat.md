@@ -403,26 +403,28 @@
 
 ### T27 · 基础服务与故障回退
 
-**文件：** + `deploy/compose.infra.yaml`、`B/infra/{cache,objects}.py`；~ `B/{config,auth/service,memory/context,runs/service,files/storage}.py`、`backend/.env.example`；测试 `P(infra)`。
+**文件：** + `deploy/compose.infra.yaml`、`B/infra/{cache,objects}.py`；~ `B/{config,auth/service,memory/context,runs/service,files/storage}.py`、`backend/.env.example`；另有隔离的 `deploy/{services.yaml,init_env.py,local.py,check_infra.py}`、`backend/scripts/stack_db.py`；测试 `P(infra)`。
 
 **接口：** T03、T06、T14 → `cache.py:is_revoked(scope: Scope) -> bool`、`objects.py:MinioStorage` 实现 `Storage`；对象访问由后端类型和键选择适配器。
 
-- [ ] 写 `test_cache_down`：`assert revoked_status==401 and stale_memory not in recalled`、`assert downloaded==original and unauthorized_download==404`，分别覆盖本地键与 MinIO 键；`assert persistent_history_unchanged`。
-- [ ] 运行 `P(infra)`，预期没有第二套适配器。
-- [ ] 获许可后引入 Redis 与 MinIO 客户端。Compose 基础服务包含 MySQL、Redis、MinIO，使用独立测试卷、健康检查和回环端口。Redis 保存撤销、限流、短期缓存和取消信号；失效回查 MySQL，权限无法核实时拒绝，取消同时查询运行状态。对象桶私有，新写入可切换，旧键仍按原后端读取。
-- [ ] 绿灯 `P(infra)`；`docker compose -f deploy/compose.infra.yaml config -q` 退出 0。另获启动许可后用 `docker compose -f deploy/compose.infra.yaml up -d --wait`，验证本地前后端连基础服务、临时故障后权限不放宽。
+- [x] 写 `test_cache_down`：`assert revoked_status==401 and stale_memory not in recalled`、`assert downloaded==original and unauthorized_download==404`，分别覆盖本地键与 MinIO 键；`assert persistent_history_unchanged`。
+- [x] 运行 `P(infra)`，预期没有第二套适配器。
+- [x] 获许可后引入 Redis 与 MinIO 客户端。Compose 基础服务包含 MySQL、Redis、MinIO，使用独立测试卷、健康检查和回环端口。Redis 保存撤销、限流、短期缓存和取消信号；失效回查 MySQL，权限无法核实时拒绝，取消同时查询运行状态。对象桶私有，新写入可切换，旧键仍按原后端读取。
+- [x] 绿灯 `P(infra)`；`docker compose -f deploy/compose.infra.yaml config -q` 退出 0。另获启动许可后用 `docker compose -f deploy/compose.infra.yaml up -d --wait`，验证本地前后端连基础服务、临时故障后权限不放宽。
 
 ### T28 · 完整 Compose 与迁移演练
 
-**文件：** + `frontend/{Dockerfile,.dockerignore}`、`backend/{Dockerfile,.dockerignore}`、`deploy/{compose.yaml,web.conf}`、`backend/scripts/migrate_storage.py`、`deploy/smoke.mjs`；~ `README.md`；测试 `P(migrate_storage)`。
+**文件：** + `frontend/{Dockerfile,.dockerignore}`、`backend/{Dockerfile,.dockerignore}`、`deploy/{compose.yaml,web.conf}`、`backend/scripts/migrate_storage.py`、`deploy/{smoke.mjs,drill.py,compose.test.yaml,compose.media.yaml}`、`backend/scripts/smoke_app.py`、`backend/tests/demo_deploy.py`；~ `README.md`；测试 `P(migrate_storage)`。
 
 **接口：** T27 `Storage` → `migrate_storage.py:copy_verified(key: str, source: Storage, target: Storage) -> bool`；完整部署沿用 `/api`、`/api/health` 和 SSE 格式。
 
-- [ ] 写 `test_verify_before_switch`：`assert corrupt_result is False and active_backend=='local'`、`assert first_hash==restored_hash and duplicate_copies==0`；冒烟脚本 `assert.equal(health.status,'ok')`、`assert.ok(firstDeltaAt<completedAt)`，使用本地测试流夹具，不调用付费模型。
-- [ ] 运行 `P(migrate_storage)`，预期缺校验复制器。
-- [ ] 锁文件构建前后端镜像，隔离构建上下文与秘密。Compose 复用基础服务，加应用、静态站点与同源反代，关闭 SSE 缓冲，持久卷保存数据库、对象、向量和普通附件，临时区独立。镜像内执行与本地一致的迁移，数据库就绪后才启动业务；保留不使用容器的开发命令。
-- [ ] 迁移按“备份 → 隔离库恢复 → 复制原件 → 校验 SHA-256 与数量 → 重建索引 → 切换指针”演练。校验不通过保留旧指针；回滚切回原数据库和对象引用，不自动删除旧卷或旧文件。测试流夹具只在测试配置注册，生产禁用。
-- [ ] 绿灯 `P(migrate_storage)`；`docker compose -f deploy/compose.yaml config -q` 预期退出 0。获许可后在隔离环境运行 `docker compose -f deploy/compose.yaml up -d --build --wait` 和 `node deploy/smoke.mjs`；重启本次测试栈后再次验证流式首段早于终态、普通历史与文件可读，临时记录不恢复。阶段门 10：演示三种启动方式、备份和回滚；不执行公网部署。
+- [x] 写 `test_verify_before_switch`：`assert corrupt_result is False and active_backend=='local'`、`assert first_hash==restored_hash and duplicate_copies==0`；冒烟脚本 `assert.equal(health.status,'ok')`、`assert.ok(firstDeltaAt<completedAt)`，使用本地测试流夹具，不调用付费模型。
+- [x] 运行 `P(migrate_storage)`，预期缺校验复制器。
+- [x] 锁文件构建前后端镜像，隔离构建上下文与秘密。Compose 复用基础服务，加应用、静态站点与同源反代，关闭 SSE 缓冲，持久卷保存数据库、对象、向量和普通附件，临时区独立。镜像内执行与本地一致的迁移，数据库就绪后才启动业务；保留不使用容器的开发命令。
+- [x] 迁移按“备份 → 隔离库恢复 → 复制原件 → 校验 SHA-256 与数量 → 重建索引 → 切换指针”演练。校验不通过保留旧指针；回滚切回原数据库和对象引用，不自动删除旧卷或旧文件。测试流夹具只在测试配置注册，生产禁用。
+- [x] 绿灯 `P(migrate_storage)`；`docker compose -f deploy/compose.yaml config -q` 预期退出 0。获许可后在隔离环境运行 `docker compose -f deploy/compose.yaml up -d --build --wait` 和 `node deploy/smoke.mjs --normal`；在独立测试覆盖配置下由 `drill.py` 调用 `node deploy/smoke.mjs`；重启本次测试栈后再次验证流式首段早于终态、普通历史与文件可读，临时记录不恢复。阶段门 10：演示三种启动方式、备份和回滚；不执行公网部署。
+
+**阶段 10 本机验收（2026-12-21）：** T27.01–09、T28.01–09 已通过。使用独立容器库和合成账号，Chrome 覆盖三种运行方式。备份恢复逐表核对 19 张表及原件，重建后发起新查询验证引用；重复迁移不重写，回滚后两套原件仍可读。详见[第十课](../../learning/10.md)。仅本机演练，不代表真实模型或公网环境已验收。
 
 ## 交付核对
 
