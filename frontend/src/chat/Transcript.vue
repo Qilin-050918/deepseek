@@ -21,7 +21,12 @@ watch(() => props.turns.at(-1), () => {
 <template>
   <section ref="log" aria-label="消息记录" role="log" class="transcript">
     <article v-for="(turn, i) in turns" :key="turn.input.request_id">
-      <div class="question">{{ turn.input.text }}</div>
+      <div class="question">{{ turn.input.text }}
+        <div v-for="(file, n) in turn.input.attachment_ids" :key="file">
+          <a :href="`/api/files/${file}/preview`" target="_blank" rel="noopener">预览附件 {{ n + 1 }}</a> ·
+          <a :href="`/api/files/${file}/download`">下载</a>
+        </div>
+      </div>
       <strong>知舟</strong>
       <div v-for="(text, id) in turn.answers" :key="id" class="answer">{{ text }}</div>
       <p v-for="event in turn.trace?.filter(e => e.type === 'context.warning')" :key="event.seq" class="status">{{ event.data.message }}</p>

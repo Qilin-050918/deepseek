@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import Composer from './Composer.vue'
 import Transcript from './Transcript.vue'
 import TracePanel from '../runs/TracePanel.vue'
@@ -8,6 +8,9 @@ import { useRouter } from 'vue-router'
 import { api, errorMessage, getHealth, post, previewModel, type ModelInfo, type ModelPreview, type ModelSelection } from '../api'
 import ModelPicker from './ModelPicker.vue'
 import Memories from '../library/Memories.vue'
+import Knowledge from '../library/Knowledge.vue'
+
+const kb = ref('')
 import { useSession } from '../auth/session'
 import Sidebar from './Sidebar.vue'
 import { restoreLast, type History } from './catalog'
@@ -96,6 +99,7 @@ async function load(id: string): Promise<History> {
 function display(data: History) {
   runs.loadHistory(data.id, data.turns, data.head_id)
   bound.value = data.model_alias ?? ''
+  kb.value = data.kb_id ?? ''
   localStorage.setItem(lastKey, data.id)
   draft.value = ''
   error.value = ''
@@ -147,11 +151,15 @@ function openChat(id: string) {
 }
 function fork(turn: Turn, edit: boolean) {
   return navigate(async () => {
-    const result = await post<{ id: string }>(`/conversations/${runs.chatId}/fork`, {
+    const result = await post<{ id: string; draft_files?: { id: string; name: string }[] }>(`/conversations/${runs.chatId}/fork`, {
       at_id: edit ? turn.question_id : turn.head_id, edit,
     }, owner)
     display(await load(result.id))
-    if (edit) draft.value = turn.input.text
+    if (edit) {
+      draft.value = turn.input.text
+      await nextTick()
+      input.value?.restore(result.draft_files ?? [])
+    }
     await sidebar.value?.reload()
     input.value?.focus()
   })
@@ -175,7 +183,7 @@ function removed(ids: string[]) {
   if (ids.includes(runs.chatId)) {
     runs.selectChat('')
     localStorage.removeItem(lastKey)
-    draft.value = bound.value = ''
+    draft.value = bound.value = kb.value = ''
   }
   session.chats = session.chats.filter(chat => !ids.includes(chat.id))
 }
@@ -183,7 +191,7 @@ function bind(id: string, alias: string) {
   if (id === runs.chatId) bound.value = alias
 }
 
-async function send(retry = false, regenerate = false) {
+async function send(retry = false, regenerate = false, ids: string[] = []) {
   const text = retry ? runs.current?.input.text : draft.value
   const chosen = selection.value
   if (!ready.value || !text?.trim() || !chosen) return
@@ -201,8 +209,11 @@ async function send(retry = false, regenerate = false) {
     await runs.send(runs.chatId, {
       request_id: crypto.randomUUID(), text, parent_id: runs.headId,
       regenerate_id: regenerateId ?? undefined,
+      attachment_ids: retry ? runs.current?.input.attachment_ids : ids,
+      kb_id: kb.value || null,
       models: [chosen.alias], effort: chosen.effort, confirmed: true,
     })
+    if (!retry && runs.current?.id) input.value?.clear()
     if (!runs.temporary && runs.current?.id) {
       localStorage.setItem(lastKey, runs.chatId)
       if (regenerateId && runs.current.status === 'completed') display(await load(runs.chatId))
@@ -227,6 +238,7 @@ async function toggleTemporary() {
       const chat = await post<{ id: string }>('/conversations', { temporary: true }, session.user!.id)
       runs.selectChat(chat.id, true)
     }
+    kb.value = ''
     draft.value = ''
     resetConsent()
   } catch (cause) {
@@ -245,7 +257,7 @@ async function newChat() {
     await session.createChat()
     runs.selectChat(session.chats[0].id)
     localStorage.setItem(lastKey, runs.chatId)
-    bound.value = ''
+    bound.value = kb.value = ''
     draft.value = ''
     input.value?.focus()
     await sidebar.value?.reload()
@@ -346,7 +358,10 @@ async function logout() {
         </template>
         <Composer ref="input" v-model="draft" :ready="ready && !!draft.trim()"
                   :running="runs.current?.status === 'running'" :can-stop="!!runs.current?.id"
-                  :stopping="runs.stopping" @send="send()" @stop="runs.stop()">
+                  :stopping="runs.stopping" :user-id="owner" :chat-id="runs.chatId"
+                  @send="send(false, false, $event)" @stop="runs.stop()">
+          <Knowledge :key="runs.chatId" v-model="kb" :user-id="owner" :chat-id="runs.chatId"
+                     :temporary="runs.temporary" :disabled="pending || runs.busy" />
           <ModelPicker :bound="bound" @loaded="models = $event" @change="selectModel" />
         </Composer>
         <div class="model-note">
@@ -363,6 +378,7 @@ async function logout() {
           <strong>外部模型调用说明</strong>
           <p>实际发送消息时，后端会将问题和必要的对话上下文发给硅基流动，可能按模型和用量产生费用。请勿输入密码、密钥或其他敏感信息。</p>
           <p>普通对话可按需读取你主动保存的记忆，相关内容会随上下文发给模型。记忆索引在本机计算，临时对话不读写长期记忆。</p>
+          <p>附件和知识库索引在本机处理。发送后，附件原文或相关节选、所选库命中的片段会随问题发给模型。临时会话也适用。</p>
           <p>助手可能多次调用模型，并自主使用 Tavily 搜索。搜索仅发送筛选后的公开关键词，不发送历史和附件，可能另行计费。</p>
           <p>本次只在本地预检模型和思考档位，不发送草稿，不产生模型费用。切换选项后需要重新确认。</p>
           <span v-if="previewError" role="alert">{{ previewError }}</span>
