@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from sqlalchemy import select
 
@@ -135,6 +137,32 @@ async def test_empty_approximate_search_preserves_relevance(case, monkeypatch, p
     model, events = await ask(case, kb)
     assert citations(events) and citations(events)[0]['locator'] == locator
     assert 'SECOND' in repr(model.final) and 'UNRELATED' not in repr(model.final)
+
+
+async def test_delete_during_fallback_preserves_other_document(case, monkeypatch):
+    kb = await library(case)
+    removed = await add(case, kb, b'ORANGE-72\n' * 40)
+    kept = await add(case, kb, b'ORANGE-72 STILL_VALID')
+    index = case[3].state.knowledge
+    miss_approximate_search(index, monkeypatch)
+    collection = index.collection(index.model)
+    get = collection.get
+    loop = asyncio.get_running_loop()
+    deleted = []
+
+    def delete_after_first_page(**kwargs):
+        page = get(**kwargs)
+        if not deleted and page['ids']:
+            path = f"{URL}/{kb}/documents/{removed['id']}/delete"
+            request = case[0].post(path, json={'confirmed': True})
+            deleted.append(asyncio.run_coroutine_threadsafe(request, loop).result(timeout=10).status_code)
+        return page
+
+    monkeypatch.setattr(collection, 'get', delete_after_first_page)
+    model, events = await ask(case, kb)
+    assert deleted == [200] and collection.count() == 1
+    assert [hit['file_id'] for hit in citations(events)] == [kept['file_id']]
+    assert 'STILL_VALID' in repr(model.final)
 
 
 @pytest.mark.parametrize('force_miss', [False, True])

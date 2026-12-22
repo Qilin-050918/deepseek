@@ -107,12 +107,20 @@ async def retrieve(index, ctx, query: str) -> list[Source]:
     if not kb_id or not query.strip() or ctx.cancelled.is_set():
         return []
     docs = await current(index, ctx, kb_id)
-    matches = []
-    for model in {doc.model for doc, _ in docs.values()}:
-        matches.extend(await asyncio.to_thread(candidates, index, model, query[:1000], owner, kb_id, docs, ctx.cancelled))
-    if not matches or ctx.cancelled.is_set():
-        return []
-    docs = await current(index, ctx, kb_id)
+    for attempt in range(2):
+        if not docs or ctx.cancelled.is_set():
+            return []
+        matches = []
+        for model in {doc.model for doc, _ in docs.values()}:
+            matches.extend(await asyncio.to_thread(
+                candidates, index, model, query[:1000], owner, kb_id, docs, ctx.cancelled))
+        if ctx.cancelled.is_set():
+            return []
+        # 并发清理可能让未读段落前移或让旧版本占满候选。即使零命中，也要复核并至多重查一次。
+        previous, docs = docs, await current(index, ctx, kb_id)
+        if attempt or all(key in docs and docs[key][0].version == doc.version
+                          for key, (doc, _) in previous.items()):
+            break
     hits = []
     for meta, text, _ in sorted(matches, key=lambda item: item[2]):
         if meta.get('owner') != owner or meta.get('kb') != kb_id or meta.get('doc') not in docs:
