@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from sqlalchemy import select
 
@@ -118,7 +120,53 @@ async def test_revoke_during_decision(case, monkeypatch):
     assert '失效' in repr(events)
 
 
-async def test_obsolete_vectors_cannot_hide_valid_hit(case, monkeypatch):
+def miss_approximate_search(index, monkeypatch):
+    # 仅模拟近似索引漏召回；精确读取、距离计算和权限校验均走真实路径。
+    collection = index.collection(index.model)
+    monkeypatch.setattr(index, 'collection', lambda model: collection)
+    monkeypatch.setattr(collection, 'query', lambda **kwargs: {
+        'ids': [[]], 'documents': [[]], 'metadatas': [[]], 'distances': [[]]})
+
+
+@pytest.mark.parametrize(('prefix', 'locator'), [(b'', '第 2 行'), (b'UNRELATED\n' * 80, '第 82 行')],
+                         ids=['first_page', 'later_page'])
+async def test_empty_approximate_search_preserves_relevance(case, monkeypatch, prefix, locator):
+    kb = await library(case)
+    await add(case, kb, prefix + b'ORANGE-72 SECOND\nORANGE-72\nUNRELATED')
+    miss_approximate_search(case[3].state.knowledge, monkeypatch)
+    model, events = await ask(case, kb)
+    assert citations(events) and citations(events)[0]['locator'] == locator
+    assert 'SECOND' in repr(model.final) and 'UNRELATED' not in repr(model.final)
+
+
+async def test_delete_during_fallback_preserves_other_document(case, monkeypatch):
+    kb = await library(case)
+    removed = await add(case, kb, b'ORANGE-72\n' * 40)
+    kept = await add(case, kb, b'ORANGE-72 STILL_VALID')
+    index = case[3].state.knowledge
+    miss_approximate_search(index, monkeypatch)
+    collection = index.collection(index.model)
+    get = collection.get
+    loop = asyncio.get_running_loop()
+    deleted = []
+
+    def delete_after_first_page(**kwargs):
+        page = get(**kwargs)
+        if not deleted and page['ids']:
+            path = f"{URL}/{kb}/documents/{removed['id']}/delete"
+            request = case[0].post(path, json={'confirmed': True})
+            deleted.append(asyncio.run_coroutine_threadsafe(request, loop).result(timeout=10).status_code)
+        return page
+
+    monkeypatch.setattr(collection, 'get', delete_after_first_page)
+    model, events = await ask(case, kb)
+    assert deleted == [200] and collection.count() == 1
+    assert [hit['file_id'] for hit in citations(events)] == [kept['file_id']]
+    assert 'STILL_VALID' in repr(model.final)
+
+
+@pytest.mark.parametrize('force_miss', [False, True])
+async def test_obsolete_vectors_cannot_hide_valid_hit(case, monkeypatch, force_miss):
     kb = await library(case)
     stale = await add(case, kb, b'ORANGE-72\n' * 60)
     current = await add(case, kb, b'ORANGE-72 STILL_VALID')
@@ -127,8 +175,11 @@ async def test_obsolete_vectors_cannot_hide_valid_hit(case, monkeypatch):
     monkeypatch.setattr(case[3].state.knowledge, 'cleanup', deferred)
     response = await case[0].post(f"{URL}/{kb}/documents/{stale['id']}/delete", json={'confirmed':True})
     assert response.is_success
+    if force_miss:
+        miss_approximate_search(case[3].state.knowledge, monkeypatch)
     model, events = await ask(case, kb)
     assert 'STILL_VALID' in repr(getattr(model,'final',None)) and citations(events)[0]['file_id'] == current['file_id']
+    assert len(citations(events)) == 1
 
 
 async def test_t17_06(case):
